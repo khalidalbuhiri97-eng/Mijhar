@@ -23,7 +23,7 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
 
   const handleOpenCreate = () => {
     setEditingProfile({
-      id: '',
+      id: '', // Leave empty so Supabase PostgreSQL generates a valid UUID
       user_id: '',
       service_name: '',
       category: '',
@@ -66,7 +66,7 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProfile || !editingProfile.service_name) return;
+    if (!editingProfile || !editingProfile.service_name?.trim()) return;
     onSaveProfile(editingProfile as ServiceProfile);
     setIsModalOpen(false);
     setEditingProfile(null);
@@ -146,13 +146,15 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
-                      <button
-                        onClick={() => onDeleteProfile(p.id)}
-                        className="p-2 rounded-xl bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white transition"
-                        title="حذف الملف"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {profiles.length > 1 && (
+                        <button
+                          onClick={() => onDeleteProfile(p.id)}
+                          className="p-2 rounded-xl bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white transition"
+                          title="حذف الملف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
 

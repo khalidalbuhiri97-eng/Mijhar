@@ -1,265 +1,332 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { BottomNav, ActiveTab } from './components/BottomNav';
 import { ProspectsPipeline } from './components/ProspectsPipeline';
 import { CollectAndAnalyze } from './components/CollectAndAnalyze';
 import { ServiceProfilesManager } from './components/ServiceProfilesManager';
 import { SettingsModal } from './components/SettingsModal';
-import { ServiceProfile, Prospect, AgentRun } from './types';
+import { OnboardingView } from './components/OnboardingView';
+import { ServiceProfile, Prospect } from './types';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
-import { LogOut, Database, Loader2 } from 'lucide-react';
-
-const errorText = (error: any) => error?.message || 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+import { isValidUUID } from './utils/uuid';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('pipeline');
   const [profiles, setProfiles] = useState<ServiceProfile[]>([]);
-  const [activeProfileId, setActiveProfileId] = useState('');
+  const [activeProfileId, setActiveProfileId] = useState<string>('');
   const [prospects, setProspects] = useState<Prospect[]>([]);
-  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [user, setUser] = useState<any>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [notice, setNotice] = useState('');
-  const [appError, setAppError] = useState('');
 
-  const loadData = useCallback(async (userId: string) => {
-    if (!supabase) throw new Error('إعدادات Supabase غير مكتملة.');
-    setBusy(true);
-    setAppError('');
-    try {
-      const [profileResult, prospectResult, runResult] = await Promise.all([
-        supabase.from('service_profiles').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
-        supabase.from('prospects').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(1000),
-        supabase.from('agent_runs').select('*').eq('user_id', userId).order('started_at', { ascending: false }).limit(100)
-      ]);
-      if (profileResult.error) throw profileResult.error;
-      if (prospectResult.error) throw prospectResult.error;
-      if (runResult.error) throw runResult.error;
-
-      const normalizedProfiles: ServiceProfile[] = (profileResult.data || []).map((p: any) => ({
-        ...p,
-        service_name: p.service_name || p.name || '',
-        category: p.category || '',
-        target_audience: p.target_audience || p.ideal_customer_profile || '',
-        target_location: p.target_location || '',
-        demand_signals: Array.isArray(p.demand_signals) ? p.demand_signals : [],
-        offer_summary: p.offer_summary || p.value_proposition || p.description || '',
-        outreach_tone: p.outreach_tone || 'ودود، عملي، ومختصر',
-        min_fit_score: p.min_fit_score ?? 60,
-        is_active: Boolean(p.is_active)
-      }));
-      const normalizedProspects: Prospect[] = (prospectResult.data || []).map((p: any) => ({
-        ...p,
-        full_name: p.full_name || p.entity_name || 'عميل محتمل',
-        fit_score: Number(p.fit_score) || 0,
-        status: p.status || 'new',
-        whatsapp_number: p.whatsapp_number || null,
-        telegram_username: p.telegram_username || p.contact_handle || null,
-        suggested_message: p.suggested_message || p.draft_message || null,
-        raw_snippet: p.raw_snippet || p.raw_data?.raw_snippet || '',
-        discovered_at: p.discovered_at || p.created_at,
-        updated_at: p.updated_at || p.created_at
-      }));
-      setProfiles(normalizedProfiles);
-      setProspects(normalizedProspects);
-      setAgentRuns((runResult.data || []) as AgentRun[]);
-      setActiveProfileId(current => normalizedProfiles.some(p => p.id === current)
-        ? current
-        : (normalizedProfiles.find(p => p.is_active)?.id || normalizedProfiles[0]?.id || ''));
-    } catch (error) {
-      setAppError('تعذر تحميل البيانات من Supabase: ' + errorText(error));
-      throw error;
-    } finally {
-      setBusy(false);
-    }
+  // Fetch real data from Supabase
+  useEffect(() => {
+    loadRealSupabaseData();
   }, []);
 
-  useEffect(() => {
-    const client = supabase;
-    if (!isSupabaseConfigured || !client) {
-      setAuthLoading(false);
+  const loadRealSupabaseData = async () => {
+    setIsLoading(true);
+    if (!isSupabaseConfigured || !supabase) {
+      setProfiles([]);
+      setProspects([]);
+      setIsLoading(false);
       return;
     }
-    let alive = true;
-    const initialize = async () => {
-      try {
-        const { data, error } = await client.auth.getSession();
-        if (error) throw error;
-        if (alive && data.session?.user) {
-          setUser(data.session.user);
-          await loadData(data.session.user.id);
-        }
-      } catch (error) {
-        if (alive) setAppError(errorText(error));
-      } finally {
-        if (alive) setAuthLoading(false);
-      }
-    };
-    void initialize();
-    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      if (!alive) return;
-      setUser(session?.user || null);
-      if (session?.user) void loadData(session.user.id).catch(() => undefined);
-      else {
-        setProfiles([]); setProspects([]); setAgentRuns([]); setActiveProfileId('');
-      }
-    });
-    return () => { alive = false; listener.subscription.unsubscribe(); };
-  }, [loadData]);
 
-  const handleAuth = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!supabase) return;
-    setAuthLoading(true); setAppError(''); setNotice('');
     try {
-      if (authMode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
-        if (error) throw error;
-        if (!data.session) setNotice('تم إنشاء الحساب. افتح بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.');
-        else setNotice('تم إنشاء الحساب وتسجيل الدخول.');
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (error) throw error;
+      // 1. Fetch real service profiles
+      const { data: profsData, error: profsError } = await supabase
+        .from('service_profiles')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (profsError) {
+        console.error('Error fetching service_profiles:', profsError);
       }
-    } catch (error) {
-      setAppError(errorText(error));
+
+      const loadedProfiles = (profsData as ServiceProfile[]) || [];
+      setProfiles(loadedProfiles);
+
+      let currentActiveId = activeProfileId;
+      if (loadedProfiles.length > 0) {
+        if (!currentActiveId || !loadedProfiles.some(p => p.id === currentActiveId)) {
+          const activeProf = loadedProfiles.find(p => p.is_active) || loadedProfiles[0];
+          currentActiveId = activeProf.id;
+          setActiveProfileId(currentActiveId);
+        }
+      } else {
+        setActiveProfileId('');
+      }
+
+      // 2. Fetch real prospects
+      const { data: prosData, error: prosError } = await supabase
+        .from('prospects')
+        .select('*')
+        .order('discovered_at', { ascending: false });
+
+      if (prosError) {
+        console.error('Error fetching prospects:', prosError);
+      }
+
+      const loadedProspects = ((prosData as any[]) || []).map(p => ({
+        ...p,
+        whatsapp_number: p.whatsapp_number || p.contact_phone || null,
+        telegram_username: p.telegram_username || p.contact_handle || null,
+        suggested_message: p.suggested_message || p.draft_message || null,
+      })) as Prospect[];
+
+      setProspects(loadedProspects);
+
+    } catch (err) {
+      console.error('Failed to load data from Supabase:', err);
     } finally {
-      setAuthLoading(false);
+      setIsLoading(false);
     }
   };
 
-  const handleSelectProfile = async (id: string) => {
-    if (!supabase || !user) return;
-    setAppError('');
-    const { error } = await supabase.from('service_profiles').update({ is_active: false }).eq('user_id', user.id);
-    if (error) { setAppError(error.message); return; }
-    const selected = await supabase.from('service_profiles').update({ is_active: true }).eq('id', id).eq('user_id', user.id);
-    if (selected.error) { setAppError(selected.error.message); return; }
-    setProfiles(prev => prev.map(p => ({ ...p, is_active: p.id === id })));
+  const handleSelectProfile = (id: string) => {
     setActiveProfileId(id);
+    setProfiles(prev => prev.map(p => ({ ...p, is_active: p.id === id })));
   };
 
-  const handleSaveProfile = async (input: ServiceProfile) => {
-    if (!supabase || !user) { setAppError('سجّل الدخول أولاً لحفظ ملف الخدمة.'); return; }
-    setBusy(true); setAppError('');
+  const handleSaveProfile = async (savedProfile: ServiceProfile) => {
+    if (!isSupabaseConfigured || !supabase) return;
+
     try {
-      const id = input.id && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(input.id) ? input.id : crypto.randomUUID();
-      const name = input.service_name.trim();
-      const row = {
-        id, user_id: user.id, name,
-        description: input.offer_summary || '',
-        ideal_customer_profile: input.target_audience || '',
-        value_proposition: input.offer_summary || '',
-        service_name: name, category: input.category || '',
-        target_audience: input.target_audience || '',
-        target_location: input.target_location || '',
-        demand_signals: input.demand_signals || [],
-        offer_summary: input.offer_summary || '',
-        outreach_tone: input.outreach_tone || 'ودود، عملي، ومختصر',
-        min_fit_score: Math.max(0, Math.min(100, Number(input.min_fit_score) || 60)),
-        is_active: Boolean(input.is_active || profiles.length === 0),
-        daily_outreach_cap: input.daily_outreach_cap ?? 20,
-        timezone: input.timezone || 'Asia/Aden',
-        auto_send_enabled: input.auto_send_enabled ?? false,
-        allow_followups: input.allow_followups ?? false
+      const isExisting = Boolean(
+        savedProfile.id &&
+        isValidUUID(savedProfile.id) &&
+        profiles.some(p => p.id === savedProfile.id)
+      );
+      
+      // Get current user id if available and valid UUID
+      const { data: userData } = await supabase.auth.getUser();
+      const currentUserId = userData?.user?.id;
+      const validUserId = isValidUUID(currentUserId)
+        ? currentUserId
+        : (isValidUUID(savedProfile.user_id) ? savedProfile.user_id : null);
+
+      const profilePayload: Record<string, any> = {
+        service_name: savedProfile.service_name.trim(),
+        category: savedProfile.category?.trim() || '',
+        target_audience: savedProfile.target_audience?.trim() || '',
+        target_location: savedProfile.target_location?.trim() || 'المملكة العربية السعودية',
+        demand_signals: savedProfile.demand_signals || [],
+        search_queries: savedProfile.search_queries || [],
+        offer_summary: savedProfile.offer_summary?.trim() || '',
+        outreach_tone: savedProfile.outreach_tone?.trim() || 'مختصر ومباشر لمحادثات الواتساب والتليجرام',
+        min_fit_score: Number(savedProfile.min_fit_score) || 70,
+        is_active: Boolean(savedProfile.is_active || profiles.length === 0),
       };
-      const { data, error } = await supabase.from('service_profiles').upsert(row).select('*').single();
+
+      if (validUserId) {
+        profilePayload.user_id = validUserId;
+      }
+
+      let data: ServiceProfile | null = null;
+      let error: any = null;
+
+      if (isExisting) {
+        const res = await supabase
+          .from('service_profiles')
+          .update(profilePayload)
+          .eq('id', savedProfile.id)
+          .select()
+          .single();
+        data = res.data as ServiceProfile;
+        error = res.error;
+      } else {
+        // Only include id if it's already a valid UUID; otherwise let PostgreSQL auto-generate
+        if (savedProfile.id && isValidUUID(savedProfile.id)) {
+          profilePayload.id = savedProfile.id;
+        }
+        const res = await supabase
+          .from('service_profiles')
+          .insert(profilePayload)
+          .select()
+          .single();
+        data = res.data as ServiceProfile;
+        error = res.error;
+      }
+
       if (error) throw error;
-      const saved = { ...data, service_name: data.service_name || data.name, target_audience: data.target_audience || data.ideal_customer_profile, offer_summary: data.offer_summary || data.value_proposition } as ServiceProfile;
-      setProfiles(prev => [saved, ...prev.filter(p => p.id !== saved.id)].map(p => ({ ...p, is_active: p.id === saved.id ? saved.is_active : (saved.is_active ? false : p.is_active) })));
-      if (saved.is_active) setActiveProfileId(saved.id);
-      setNotice('تم حفظ ملف الخدمة في قاعدة البيانات.');
-    } catch (error) { setAppError('تعذر حفظ ملف الخدمة: ' + errorText(error)); }
-    finally { setBusy(false); }
+
+      if (data) {
+        if (isExisting) {
+          setProfiles(prev => prev.map(p => p.id === data!.id ? data! : p));
+        } else {
+          setProfiles(prev => [data!, ...prev]);
+        }
+        if (data.is_active || profiles.length === 0) {
+          setActiveProfileId(data.id);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to save service profile:', err);
+      alert('خطأ أثناء حفظ ملف الخدمة في Supabase: ' + (err as any).message);
+    }
   };
 
   const handleDeleteProfile = async (id: string) => {
-    if (!supabase || !user) return;
-    if (!window.confirm('هل تريد حذف ملف الخدمة؟ قد تحذف قاعدة البيانات العملاء المرتبطين به إذا كان المفتاح الأجنبي مضبوطاً على CASCADE.')) return;
-    const { error } = await supabase.from('service_profiles').delete().eq('id', id).eq('user_id', user.id);
-    if (error) { setAppError(error.message); return; }
-    const remaining = profiles.filter(p => p.id !== id);
-    setProfiles(remaining);
-    if (activeProfileId === id) setActiveProfileId(remaining[0]?.id || '');
-  };
+    if (!isSupabaseConfigured || !supabase) return;
 
-  const handleUpdateProspect = async (updated: Prospect) => {
-    if (!supabase || !user) return;
-    const payload = {
-      whatsapp_number: updated.whatsapp_number,
-      telegram_username: updated.telegram_username,
-      contact_handle: updated.telegram_username,
-      suggested_message: updated.suggested_message,
-      draft_message: updated.suggested_message,
-      status: updated.status,
-      updated_at: new Date().toISOString(),
-      opted_out: updated.status === 'do_not_contact'
-    };
-    const { data, error } = await supabase.from('prospects').update(payload).eq('id', updated.id).eq('user_id', user.id).select('id').maybeSingle();
-    if (error) { setAppError('لم يتم حفظ التعديل: ' + error.message); return; }
-    if (!data) { setAppError('لم يتم تحديث السجل؛ تحقق من ملكيته وصلاحيات RLS.'); return; }
-    setProspects(prev => prev.map(p => p.id === updated.id ? updated : p));
-  };
-
-  const handleProspectsAdded = async (_newProspects: Prospect[]) => {
-    if (!user) return;
     try {
-      await loadData(user.id);
-      setActiveTab('pipeline');
-    } catch (error) {
-      setAppError('تمت معالجة النتائج، لكن تعذرت مزامنة القائمة: ' + errorText(error));
+      if (isValidUUID(id)) {
+        const { error } = await supabase
+          .from('service_profiles')
+          .delete()
+          .eq('id', id);
+
+        if (error) throw error;
+      }
+
+      const remaining = profiles.filter(p => p.id !== id);
+      setProfiles(remaining);
+      if (activeProfileId === id) {
+        setActiveProfileId(remaining[0]?.id || '');
+      }
+    } catch (err) {
+      console.error('Failed to delete profile:', err);
+      alert('خطأ أثناء حذف ملف الخدمة من Supabase: ' + (err as any).message);
     }
   };
 
+  const handleUpdateProspect = async (updated: Prospect) => {
+    // Optimistic UI update
+    setProspects(prev => prev.map(p => p.id === updated.id ? updated : p));
+
+    if (isSupabaseConfigured && supabase && isValidUUID(updated.id)) {
+      try {
+        await supabase.from('prospects').update({
+          whatsapp_number: updated.whatsapp_number,
+          telegram_username: updated.telegram_username,
+          suggested_message: updated.suggested_message,
+          status: updated.status,
+          updated_at: updated.updated_at
+        }).eq('id', updated.id);
+      } catch (e) {
+        console.error('Failed to update prospect in Supabase:', e);
+      }
+    }
+  };
+
+  const handleProspectsAdded = (newProspects: Prospect[]) => {
+    setProspects(prev => {
+      const existingIds = new Set(prev.map(p => p.id));
+      const freshOnly = newProspects.filter(p => !existingIds.has(p.id));
+      return [...freshOnly, ...prev];
+    });
+
+    // Automatically navigate to Prospects Pipeline to view results
+    setActiveTab('pipeline');
+  };
+
   const activeProfile = profiles.find(p => p.id === activeProfileId) || profiles[0];
-  const profileProspects = useMemo(() => prospects.filter(p => p.service_profile_id === activeProfile?.id), [prospects, activeProfile?.id]);
+
+  const profileProspects = activeProfile 
+    ? prospects.filter(p => p.service_profile_id === activeProfile.id)
+    : [];
   const qualifiedCount = profileProspects.filter(p => p.fit_score >= (activeProfile?.min_fit_score || 70)).length;
   const withContactCount = profileProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
 
-  if (authLoading) return <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center gap-3" dir="rtl"><Loader2 className="animate-spin" /> جارٍ الاتصال...</div>;
-
-  if (!isSupabaseConfigured || !supabase) {
-    return <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-5" dir="rtl"><div className="max-w-lg w-full bg-slate-900 border border-slate-800 rounded-3xl p-7 space-y-4"><Database className="w-10 h-10 text-emerald-400" /><h1 className="text-2xl font-black">مِجْهَار</h1><p className="text-sm text-slate-300">يلزم إعداد رابط Supabase والمفتاح العام من زر الإعدادات حتى لا تُعرض بيانات تجريبية على أنها بيانات حقيقية.</p><button onClick={() => setIsSettingsOpen(true)} className="bg-emerald-600 rounded-xl px-5 py-3 font-bold">إعداد الاتصال</button><SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} /></div></div>;
-  }
-
-  if (!user) return (
-    <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-5" dir="rtl">
-      <form onSubmit={handleAuth} className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-7 space-y-5">
-        <div><h1 className="text-3xl font-black text-emerald-400">مِجْهَار</h1><p className="text-sm text-slate-400 mt-2">{authMode === 'signin' ? 'سجّل الدخول للوصول إلى بياناتك' : 'أنشئ حسابك للبدء'}</p></div>
-        {appError && <p className="bg-red-950/50 border border-red-500/40 text-red-300 rounded-xl p-3 text-xs">{appError}</p>}
-        {notice && <p className="bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 rounded-xl p-3 text-xs">{notice}</p>}
-        <label className="block text-xs text-slate-300">البريد الإلكتروني<input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-sm" dir="ltr" /></label>
-        <label className="block text-xs text-slate-300">كلمة المرور<input required type="password" minLength={8} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} value={password} onChange={e => setPassword(e.target.value)} className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-sm" dir="ltr" /></label>
-        <button disabled={authLoading} className="w-full bg-emerald-600 disabled:opacity-50 rounded-xl p-3 font-bold">{authLoading ? 'جارٍ التنفيذ...' : authMode === 'signin' ? 'تسجيل الدخول' : 'إنشاء حساب'}</button>
-        <button type="button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAppError(''); setNotice(''); }} className="w-full text-sm text-emerald-300">{authMode === 'signin' ? 'ليس لديك حساب؟ أنشئ حساباً' : 'لديك حساب؟ سجّل الدخول'}</button>
-        <button type="button" onClick={() => setIsSettingsOpen(true)} className="w-full text-xs text-slate-400">إعدادات الاتصال</button>
-      </form>
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-    </div>
-  );
-
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col justify-between" dir="rtl">
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-emerald-500 selection:text-slate-950 flex flex-col justify-between" dir="rtl">
+      
       <div>
-        <Header profiles={profiles} activeProfileId={activeProfileId} onSelectProfile={handleSelectProfile} onOpenSettings={() => setIsSettingsOpen(true)} />
-        <div className="max-w-7xl mx-auto px-4 pt-3 flex justify-end"><button onClick={() => { void supabase?.auth.signOut(); }} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-2"><LogOut className="w-4 h-4" /> تسجيل الخروج ({user.email})</button></div>
-        <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} qualifiedCount={qualifiedCount} withContactCount={withContactCount} />
+        <Header
+          profiles={profiles}
+          activeProfileId={activeProfileId}
+          onSelectProfile={handleSelectProfile}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+        />
+
+        {/* If Supabase is connected and we have at least one profile, show the tabs */}
+        {isSupabaseConfigured && profiles.length > 0 && (
+          <BottomNav
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            qualifiedCount={qualifiedCount}
+            withContactCount={withContactCount}
+          />
+        )}
+
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          {appError && <div className="mb-4 bg-red-950/50 border border-red-500/40 text-red-300 rounded-xl p-3 text-xs">{appError}</div>}
-          {notice && <div className="mb-4 bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 rounded-xl p-3 text-xs">{notice}</div>}
-          {busy && <div className="mb-4 text-xs text-slate-400">جارٍ مزامنة البيانات...</div>}
-          {activeTab === 'profiles' && <ServiceProfilesManager profiles={profiles} activeProfileId={activeProfileId} onSelectProfile={handleSelectProfile} onSaveProfile={handleSaveProfile} onDeleteProfile={handleDeleteProfile} />}
-          {activeTab === 'pipeline' && (activeProfile ? <ProspectsPipeline activeProfile={activeProfile} prospects={prospects} onUpdateProspect={handleUpdateProspect} onGoToCollect={() => setActiveTab('collect')} onRefreshData={() => { if (user) void loadData(user.id); }} /> : <div className="text-center bg-slate-900 rounded-2xl p-10"><h2 className="font-bold">ابدأ بإنشاء ملف الخدمة الأول</h2><button onClick={() => setActiveTab('profiles')} className="mt-4 bg-emerald-600 rounded-xl px-5 py-2">إنشاء ملف خدمة</button></div>)}
-          {activeTab === 'collect' && (activeProfile ? <CollectAndAnalyze activeProfile={activeProfile} onProspectsAdded={handleProspectsAdded} /> : <div className="text-center p-10 text-slate-400">أنشئ ملف خدمة قبل بدء البحث.</div>)}
+          
+          {/* 1. Onboarding if Supabase is not configured or no profiles exist */}
+          {(!isSupabaseConfigured || profiles.length === 0) ? (
+            <OnboardingView
+              hasProfiles={profiles.length > 0}
+              onCreateFirstProfile={() => {
+                setActiveTab('profiles');
+              }}
+            />
+          ) : (
+            <>
+              {activeTab === 'pipeline' && activeProfile && (
+                <ProspectsPipeline
+                  activeProfile={activeProfile}
+                  prospects={prospects}
+                  onUpdateProspect={handleUpdateProspect}
+                  onGoToCollect={() => setActiveTab('collect')}
+                  onRefreshData={loadRealSupabaseData}
+                />
+              )}
+
+              {activeTab === 'collect' && activeProfile && (
+                <CollectAndAnalyze
+                  activeProfile={activeProfile}
+                  onProspectsAdded={handleProspectsAdded}
+                />
+              )}
+
+              {activeTab === 'profiles' && (
+                <ServiceProfilesManager
+                  profiles={profiles}
+                  activeProfileId={activeProfileId}
+                  onSelectProfile={handleSelectProfile}
+                  onSaveProfile={handleSaveProfile}
+                  onDeleteProfile={handleDeleteProfile}
+                />
+              )}
+            </>
+          )}
+
+          {/* Fallback to show Profiles Manager if user clicked to create first profile */}
+          {isSupabaseConfigured && profiles.length === 0 && activeTab === 'profiles' && (
+            <ServiceProfilesManager
+              profiles={profiles}
+              activeProfileId={activeProfileId}
+              onSelectProfile={handleSelectProfile}
+              onSaveProfile={handleSaveProfile}
+              onDeleteProfile={handleDeleteProfile}
+            />
+          )}
+
         </main>
       </div>
-      <footer className="bg-slate-900 border-t border-slate-800 py-6 mt-16 text-center text-xs text-slate-400"><span className="font-bold text-white">مِجْهَار</span> — محرك البحث والتحليل واستخراج العملاء المحتملين</footer>
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+
+      <footer className="bg-slate-900 border-t border-slate-800 py-6 mt-16 text-center text-xs text-slate-400">
+        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-3">
+          <div>
+            <span className="font-bold text-white">مِجْهَار | Majhaar Lead Engine</span> — نظام استخراج أرقام الواتساب والتليجرام الحقيقي
+          </div>
+          <div className="flex items-center space-x-3 space-x-reverse text-slate-400 text-[11px]">
+            <span>Supabase PostgreSQL</span>
+            <span>•</span>
+            <span>search-and-analyze Edge Function</span>
+            <span>•</span>
+            <span>لا توجد بيانات وهمية</span>
+          </div>
+        </div>
+      </footer>
+
+      {/* Settings Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        activeProfileId={activeProfileId}
+        onDataCleared={loadRealSupabaseData}
+      />
+
     </div>
   );
 }

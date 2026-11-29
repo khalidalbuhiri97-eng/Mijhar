@@ -47,6 +47,8 @@ export const clearSupabaseConfig = () => {
 /**
  * Cleanup demo or test records directly from the connected Supabase database
  */
+import { isValidUUID } from '../utils/uuid';
+
 export async function cleanupDemoRecords(serviceProfileId?: string): Promise<{ deletedProspects: number; deletedProfiles: number }> {
   if (!supabase) {
     throw new Error('قاعدة بيانات Supabase غير متصلة حالياً.');
@@ -57,12 +59,12 @@ export async function cleanupDemoRecords(serviceProfileId?: string): Promise<{ d
 
   // 1. Delete prospects that match demo / test keywords
   let prospectsQuery = supabase.from('prospects').delete();
-  if (serviceProfileId) {
+  if (serviceProfileId && isValidUUID(serviceProfileId)) {
     prospectsQuery = prospectsQuery.eq('service_profile_id', serviceProfileId);
   }
 
   const { data: prosData, error: prosError } = await prospectsQuery.or(
-    'full_name.ilike.%تجريب%,full_name.ilike.%demo%,full_name.ilike.%test%,raw_snippet.ilike.%تجريب%,user_id.eq.demo_user'
+    'full_name.ilike.%تجريب%,full_name.ilike.%demo%,full_name.ilike.%test%,raw_snippet.ilike.%تجريب%'
   ).select('id');
 
   if (prosError) {
@@ -73,7 +75,7 @@ export async function cleanupDemoRecords(serviceProfileId?: string): Promise<{ d
 
   // 2. Delete service profiles with demo markers
   const { data: profsData, error: profsError } = await supabase.from('service_profiles').delete().or(
-    'service_name.ilike.%تجريب%,service_name.ilike.%demo%,user_id.eq.demo_user'
+    'service_name.ilike.%تجريب%,service_name.ilike.%demo%'
   ).select('id');
 
   if (profsError) {

@@ -6,6 +6,7 @@ import {
 import { ServiceProfile, Prospect } from '../types';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { cleanWhatsAppNumber, cleanTelegramUsername } from '../utils/contactHelpers';
+import { isValidUUID, generateUUID } from '../utils/uuid';
 
 interface CollectAndAnalyzeProps {
   activeProfile: ServiceProfile;
@@ -121,8 +122,8 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
       if (data && (data.prospects || Array.isArray(data))) {
         const rawList = Array.isArray(data) ? data : data.prospects;
         const formatted: Prospect[] = rawList.map((p: any) => ({
-          id: p.id || ('pros_' + Math.random().toString(36).substring(2, 9)),
-          user_id: p.user_id || activeProfile.user_id,
+          id: (p.id && isValidUUID(p.id)) ? p.id : generateUUID(),
+          user_id: isValidUUID(p.user_id) ? p.user_id : (isValidUUID(activeProfile.user_id) ? activeProfile.user_id : ''),
           service_profile_id: activeProfile.id,
           full_name: p.full_name || 'عميل مستخرج',
           entity_name: p.entity_name || null,
@@ -218,6 +219,8 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
           edgeSuccess = true;
           const formatted: Prospect[] = data.prospects.map((p: any) => ({
             ...p,
+            id: (p.id && isValidUUID(p.id)) ? p.id : generateUUID(),
+            user_id: isValidUUID(p.user_id) ? p.user_id : (isValidUUID(activeProfile.user_id) ? activeProfile.user_id : ''),
             whatsapp_number: p.whatsapp_number ? cleanWhatsAppNumber(p.whatsapp_number) : null,
             telegram_username: p.telegram_username ? cleanTelegramUsername(p.telegram_username) : null,
             suggested_message: p.suggested_message || p.draft_message || `مرحباً، يسعدنا التواصل معكم بخصوص ${activeProfile.service_name}.`,
@@ -243,9 +246,8 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
       if (!edgeSuccess) {
         const rowsToInsert = items.map(item => {
           const fitScore = 80;
-          return {
+          const row: Record<string, any> = {
             service_profile_id: activeProfile.id,
-            user_id: activeProfile.user_id,
             full_name: item.full_name,
             entity_name: null,
             role_or_title: item.role_or_title,
@@ -263,6 +265,10 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
             discovered_at: new Date().toISOString(),
             updated_at: new Date().toISOString()
           };
+          if (isValidUUID(activeProfile.user_id)) {
+            row.user_id = activeProfile.user_id;
+          }
+          return row;
         });
 
         const { data: insertedData, error: insertError } = await supabase
@@ -313,26 +319,36 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
       const parsed = JSON.parse(jsonText);
       const items = Array.isArray(parsed) ? parsed : [parsed];
 
-      const rowsToInsert = items.map((item: any) => ({
-        service_profile_id: activeProfile.id,
-        user_id: activeProfile.user_id,
-        full_name: item.full_name || 'عميل مستورد',
-        entity_name: item.entity_name || null,
-        role_or_title: item.role_or_title || null,
-        location: item.location || activeProfile.target_location,
-        platform: item.platform || 'api',
-        source_url: item.source_url || null,
-        whatsapp_number: item.whatsapp_number ? cleanWhatsAppNumber(item.whatsapp_number) : null,
-        telegram_username: item.telegram_username ? cleanTelegramUsername(item.telegram_username) : null,
-        demand_signal: item.demand_signal || 'استيراد JSON',
-        raw_snippet: item.raw_text || JSON.stringify(item),
-        fit_score: Number(item.fit_score) || 80,
-        fit_reason: item.fit_reason || 'استيراد مباشر عبر JSON',
-        suggested_message: item.suggested_message || `مرحباً، نود التواصل معكم بخصوص خدماتنا في ${activeProfile.service_name}.`,
-        status: (Number(item.fit_score) || 80) >= (activeProfile.min_fit_score || 70) ? 'qualified' : 'new',
-        discovered_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      }));
+      const rowsToInsert = items.map((item: any) => {
+        const row: Record<string, any> = {
+          service_profile_id: activeProfile.id,
+          full_name: item.full_name || 'عميل مستورد',
+          entity_name: item.entity_name || null,
+          role_or_title: item.role_or_title || null,
+          location: item.location || activeProfile.target_location,
+          platform: item.platform || 'api',
+          source_url: item.source_url || null,
+          whatsapp_number: item.whatsapp_number ? cleanWhatsAppNumber(item.whatsapp_number) : null,
+          telegram_username: item.telegram_username ? cleanTelegramUsername(item.telegram_username) : null,
+          demand_signal: item.demand_signal || 'استيراد JSON',
+          raw_snippet: item.raw_text || JSON.stringify(item),
+          fit_score: Number(item.fit_score) || 80,
+          fit_reason: item.fit_reason || 'استيراد مباشر عبر JSON',
+          suggested_message: item.suggested_message || `مرحباً، نود التواصل معكم بخصوص خدماتنا في ${activeProfile.service_name}.`,
+          status: (Number(item.fit_score) || 80) >= (activeProfile.min_fit_score || 70) ? 'qualified' : 'new',
+          discovered_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        if (item.id && isValidUUID(item.id)) {
+          row.id = item.id;
+        }
+        if (isValidUUID(item.user_id)) {
+          row.user_id = item.user_id;
+        } else if (isValidUUID(activeProfile.user_id)) {
+          row.user_id = activeProfile.user_id;
+        }
+        return row;
+      });
 
       const { data: insertedData, error } = await supabase
         .from('prospects')
