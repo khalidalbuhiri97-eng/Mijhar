@@ -250,7 +250,7 @@ export default function App() {
           {notice && <div className="mb-4 bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 rounded-xl p-3 text-xs">{notice}</div>}
           {busy && <div className="mb-4 text-xs text-slate-400">جارٍ مزامنة البيانات...</div>}
           {activeTab === 'profiles' && <ServiceProfilesManager profiles={profiles} activeProfileId={activeProfileId} onSelectProfile={handleSelectProfile} onSaveProfile={handleSaveProfile} onDeleteProfile={handleDeleteProfile} />}
-          {activeTab === 'pipeline' && (activeProfile ? <ProspectsPipeline activeProfile={activeProfile} prospects={prospects} onUpdateProspect={handleUpdateProspect} /> : <div className="text-center bg-slate-900 rounded-2xl p-10"><h2 className="font-bold">ابدأ بإنشاء ملف الخدمة الأول</h2><button onClick={() => setActiveTab('profiles')} className="mt-4 bg-emerald-600 rounded-xl px-5 py-2">إنشاء ملف خدمة</button></div>)}
+          {activeTab === 'pipeline' && (activeProfile ? <ProspectsPipeline activeProfile={activeProfile} prospects={prospects} onUpdateProspect={handleUpdateProspect} onGoToCollect={() => setActiveTab('collect')} onRefreshData={() => { if (user) void loadData(user.id); }} /> : <div className="text-center bg-slate-900 rounded-2xl p-10"><h2 className="font-bold">ابدأ بإنشاء ملف الخدمة الأول</h2><button onClick={() => setActiveTab('profiles')} className="mt-4 bg-emerald-600 rounded-xl px-5 py-2">إنشاء ملف خدمة</button></div>)}
           {activeTab === 'collect' && (activeProfile ? <CollectAndAnalyze activeProfile={activeProfile} onProspectsAdded={handleProspectsAdded} /> : <div className="text-center p-10 text-slate-400">أنشئ ملف خدمة قبل بدء البحث.</div>)}
         </main>
       </div>
