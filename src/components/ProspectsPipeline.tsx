@@ -2,25 +2,30 @@ import React, { useState } from 'react';
 import { 
   Search, Users, MessageCircle, Send, ExternalLink, Edit3, Copy, Check, 
   Filter, Sparkles, Phone, AtSign, CheckCircle2, UserCheck, MessageSquare, 
-  X, AlertCircle, Share2
+  X, AlertCircle, Trash2, Wand2
 } from 'lucide-react';
 import { Prospect, ProspectStatus, ServiceProfile } from '../types';
 import { getWhatsAppUrl, getTelegramUrl, cleanWhatsAppNumber, cleanTelegramUsername } from '../utils/contactHelpers';
+import { cleanupDemoRecords } from '../services/supabaseClient';
 
 interface ProspectsPipelineProps {
   activeProfile: ServiceProfile;
   prospects: Prospect[];
   onUpdateProspect: (updated: Prospect) => void;
+  onGoToCollect: () => void;
+  onRefreshData: () => void;
 }
 
 export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
   activeProfile,
   prospects,
-  onUpdateProspect
+  onUpdateProspect,
+  onGoToCollect,
+  onRefreshData
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [onlyWithContact, setOnlyWithContact] = useState<boolean>(true); // Default to showing reachable prospects
+  const [onlyWithContact, setOnlyWithContact] = useState<boolean>(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageText, setEditingMessageText] = useState('');
   
@@ -30,10 +35,11 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
   const [editTelegram, setEditTelegram] = useState('');
   
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isCleaning, setIsCleaning] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
   // Filter prospects for active profile
@@ -77,7 +83,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
       updated_at: new Date().toISOString() 
     });
     setEditingMessageId(null);
-    showToast('تم حفظ الرسالة المقترحة بنجاح');
+    showToast('تم حفظ الرسالة المقترحة في Supabase');
   };
 
   const handleStatusChange = (p: Prospect, status: ProspectStatus) => {
@@ -89,19 +95,18 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
     if (!editingContactProspect) return;
     onUpdateProspect({
       ...editingContactProspect,
-      whatsapp_number: editWhatsApp.trim() || null,
+      whatsapp_number: editWhatsApp.trim() ? cleanWhatsAppNumber(editWhatsApp) : null,
       telegram_username: editTelegram.trim() ? cleanTelegramUsername(editTelegram) : null,
       updated_at: new Date().toISOString()
     });
     setEditingContactProspect(null);
-    showToast('تم تحديث أرقام وحسابات التواصل بنجاح');
+    showToast('تم حفظ بيانات التواصل في Supabase');
   };
 
   const handleOpenWhatsApp = (p: Prospect) => {
     const url = getWhatsAppUrl(p.whatsapp_number, p.suggested_message);
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
-      // Promptly update status to contacted if still new or qualified
       if (p.status === 'new' || p.status === 'qualified') {
         handleStatusChange(p, 'contacted');
       }
@@ -121,6 +126,20 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
           handleStatusChange(p, 'contacted');
         }
       }, 400);
+    }
+  };
+
+  const handleQuickCleanupDemo = async () => {
+    if (!confirm('هل تريد حذف أي سجلات تجريبية أو وهمية من قاعدة البيانات؟')) return;
+    setIsCleaning(true);
+    try {
+      const res = await cleanupDemoRecords(activeProfile.id);
+      showToast(`تم تنظيف ${res.deletedProspects} سجل تجريبي من Supabase بنجاح`);
+      onRefreshData();
+    } catch (err: any) {
+      showToast('خطأ أثناء حذف السجلات التجريبية: ' + err.message);
+    } finally {
+      setIsCleaning(false);
     }
   };
 
@@ -155,7 +174,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
       {/* Top Quick Stats for Active Profile */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md">
-          <div className="text-[11px] text-slate-400 font-bold mb-1">إجمالي المكتشفين</div>
+          <div className="text-[11px] text-slate-400 font-bold mb-1">إجمالي المستخرجين الحقيقيين</div>
           <div className="text-2xl font-black text-white">{stats.total}</div>
         </div>
 
@@ -165,9 +184,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
         </div>
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md col-span-2 sm:col-span-1">
-          <div className="text-[11px] text-slate-400 font-bold mb-1 flex items-center space-x-1 space-x-reverse">
-            <span className="text-emerald-400">واتساب / تليجرام</span>
-          </div>
+          <div className="text-[11px] text-slate-400 font-bold mb-1">متاح واتساب أو تليجرام</div>
           <div className="text-2xl font-black text-teal-300">{stats.withContact}</div>
         </div>
 
@@ -240,20 +257,43 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
             ))}
           </div>
 
+          {/* Cleanup demo records button */}
+          <button
+            onClick={handleQuickCleanupDemo}
+            disabled={isCleaning}
+            title="حذف أي سجلات تجريبية أو وهمية من Supabase"
+            className="p-2 rounded-xl bg-slate-950 hover:bg-red-950/60 text-slate-400 hover:text-red-300 border border-slate-800 transition"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+
         </div>
       </div>
 
       {/* Prospects Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {filteredProspects.length === 0 ? (
-          <div className="col-span-full bg-slate-900 border border-slate-800 rounded-3xl p-12 text-center space-y-3">
-            <Users className="w-12 h-12 text-slate-600 mx-auto" />
-            <h3 className="text-lg font-bold text-white">لا يوجد عملاء مطابقون للبحث</h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
-              {onlyWithContact
-                ? 'جرب إلغاء فلتر "لديهم واتساب أو تليجرام فقط" أو إضافة بيانات جديدة عبر تبويب الجمع والتحليل.'
-                : 'قم بإضافة عملاء جدد عبر مركز الجمع والتحليل الذكي.'}
-            </p>
+          <div className="col-span-full bg-slate-900 border border-slate-800 rounded-3xl p-10 sm:p-14 text-center space-y-4">
+            <div className="w-16 h-16 bg-slate-800/80 text-slate-500 rounded-3xl mx-auto flex items-center justify-center border border-slate-700/60">
+              <Users className="w-8 h-8" />
+            </div>
+            
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-white">لا توجد سجلات في قاعدة البيانات حالياً</h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                لم يتم استخراج عملاء لخدمة «{activeProfile.service_name}» بعد. ابدأ البحث والتحليل بالذكاء الاصطناعي أو ألصق منشوراتك لاستخراج أرقام الواتساب والتليجرام الحقيقية.
+              </p>
+            </div>
+
+            <div className="pt-2">
+              <button
+                onClick={onGoToCollect}
+                className="inline-flex items-center space-x-2 space-x-reverse bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm px-6 py-3 rounded-2xl shadow-xl shadow-emerald-600/30 transition"
+              >
+                <Wand2 className="w-4 h-4" />
+                <span>بدء البحث والتحليل بالذكاء الاصطناعي</span>
+              </button>
+            </div>
           </div>
         ) : (
           filteredProspects.map(p => {
@@ -285,7 +325,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
                       
                       <div className="text-xs text-slate-400 mt-1 font-medium">
                         {p.entity_name ? <strong className="text-slate-200">{p.entity_name} — </strong> : ''}
-                        <span>{p.role_or_title || 'صاحب نشاط'}</span>
+                        <span>{p.role_or_title || 'صاحب نشاط / عميل'}</span>
                         {p.location ? <span className="text-slate-400"> • {p.location}</span> : ''}
                       </div>
                     </div>
@@ -427,7 +467,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
                         className="flex-1 sm:flex-none flex items-center justify-center space-x-1.5 space-x-reverse bg-slate-800 hover:bg-slate-700 text-slate-400 text-xs font-medium px-3 py-2.5 rounded-xl border border-slate-700 transition"
                       >
                         <Phone className="w-3.5 h-3.5" />
-                        <span>إضافة رقم</span>
+                        <span>إضافة هاتف</span>
                       </button>
                     )}
 
@@ -463,7 +503,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
                         target="_blank"
                         rel="noreferrer"
                         className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
-                        title="رابط المنشور / المصدر"
+                        title="رابط المصدر"
                       >
                         <ExternalLink className="w-4 h-4" />
                       </a>
@@ -499,13 +539,12 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
               </label>
               <input
                 type="text"
-                placeholder="مثال: 0501234567 أو 966501234567"
+                placeholder="050XXXXXXX أو 96650XXXXXXX"
                 value={editWhatsApp}
                 onChange={(e) => setEditWhatsApp(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:border-emerald-500 font-mono"
                 dir="ltr"
               />
-              <p className="text-[10px] text-slate-500 mt-1">يقوم النظام بتهيئة الرقم تلقائياً لصيغة الرابط الدولي عند الضغط على زر واتساب.</p>
             </div>
 
             <div>
@@ -515,7 +554,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
               </label>
               <input
                 type="text"
-                placeholder="مثال: username أو @username"
+                placeholder="username أو @username"
                 value={editTelegram}
                 onChange={(e) => setEditTelegram(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:border-blue-500 font-mono"
@@ -534,7 +573,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
                 onClick={handleSaveContact}
                 className="px-5 py-2 rounded-xl text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
               >
-                حفظ البيانات
+                حفظ في Supabase
               </button>
             </div>
           </div>

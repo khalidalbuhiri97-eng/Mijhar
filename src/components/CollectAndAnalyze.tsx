@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { Wand2, Sparkles, CheckCircle2, ArrowRight, Loader2, FileCode, Phone, AtSign, Users, AlertCircle } from 'lucide-react';
+import { 
+  Search, Wand2, Sparkles, CheckCircle2, ArrowRight, Loader2, 
+  FileCode, Phone, AtSign, Globe, AlertCircle, RefreshCw, Clock, Flame 
+} from 'lucide-react';
 import { ServiceProfile, Prospect } from '../types';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { cleanWhatsAppNumber, cleanTelegramUsername } from '../utils/contactHelpers';
@@ -9,50 +12,50 @@ interface CollectAndAnalyzeProps {
   onProspectsAdded: (newProspects: Prospect[]) => void;
 }
 
-export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProfile, onProspectsAdded }) => {
-  const [activeTab, setActiveTab] = useState<'smart' | 'json'>('smart');
+export type TimeRangeOption = 'qdr:h' | 'qdr:d' | 'qdr:w' | 'qdr:m';
+
+export const TIME_RANGE_OPTIONS: { id: TimeRangeOption; label: string; badgeText: string }[] = [
+  { id: 'qdr:h', label: 'آخر ساعة', badgeText: 'آخر ساعة • فوري وطازج' },
+  { id: 'qdr:d', label: 'آخر 24 ساعة (افتراضي)', badgeText: 'آخر 24 ساعة • نتائج طازجة ونشطة' },
+  { id: 'qdr:w', label: 'آخر أسبوع', badgeText: 'آخر أسبوع' },
+  { id: 'qdr:m', label: 'آخر شهر', badgeText: 'آخر شهر' },
+];
+
+export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ 
+  activeProfile, 
+  onProspectsAdded 
+}) => {
+  const [activeMode, setActiveMode] = useState<'liveSearch' | 'pasteText' | 'json'>('liveSearch');
+  
+  // Live Search state with 24 hours restriction as default (qdr:d)
+  const [searchQuery, setSearchQuery] = useState(
+    activeProfile.demand_signals?.[0] || activeProfile.service_name || ''
+  );
+  const [timeRange, setTimeRange] = useState<TimeRangeOption>('qdr:d');
+  const [searchLimit, setSearchLimit] = useState<number>(10);
+  
+  // Paste text state
   const [smartText, setSmartText] = useState('');
   const [platform, setPlatform] = useState<'telegram' | 'web' | 'directory'>('telegram');
+  
+  // JSON state
   const [jsonText, setJsonText] = useState('');
+
+  // Execution state
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState<string>('');
   const [lastResult, setLastResult] = useState<{ 
     fetched: number; 
     newCount: number; 
     withContactCount: number;
-    qualifiedCount: number 
+    qualifiedCount: number;
+    appliedTimeRange?: string;
+    message?: string;
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [webQuery, setWebQuery] = useState('');
-  const [timeRange, setTimeRange] = useState('qdr:d');
-  const [isWebSearching, setIsWebSearching] = useState(false);
-
-  const handleWebSearch = async () => {
-    if (!supabase || !isSupabaseConfigured) { setErrorMessage('يرجى ربط Supabase وتسجيل الدخول أولاً.'); return; }
-    setIsWebSearching(true); setErrorMessage(null); setLastResult(null);
-    try {
-      const { data, error } = await supabase.functions.invoke('search-prospects', {
-        body: { service_profile_id: activeProfile.id, query: webQuery.trim() || undefined, time_range: timeRange }
-      });
-      if (error) throw error;
-      if (!data?.ok) throw new Error(data?.error || 'تعذر إكمال البحث');
-      const found: Prospect[] = (data.prospects || []).map((p: any) => ({
-        ...p, whatsapp_number: p.whatsapp_number || null,
-        telegram_username: p.telegram_username || null, suggested_message: p.suggested_message || null,
-      }));
-      if (found.length) onProspectsAdded(found);
-      setLastResult({
-        fetched: data.fetched_count || 0, newCount: data.saved_count || 0,
-        withContactCount: found.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length,
-        qualifiedCount: found.filter(p => p.status === 'qualified').length,
-      });
-    } catch (err: any) { setErrorMessage(err.message || 'حدث خطأ أثناء البحث في الويب'); }
-    finally { setIsWebSearching(false); }
-  };
-
 
   // Helper function to extract phone and telegram from raw text
   const extractContactsFromText = (text: string) => {
-    // Saudi and international phone regex
     const phoneRegex = /(?:(?:\+|00)?966[-.\s]?)?0?5[0-9][-.\s]?[0-9]{3}[-.\s]?[0-9]{4}|(?:05[0-9]{8})/g;
     const telegramRegex = /(?:t\.me\/|@)([a-zA-Z0-9_]{4,32})/gi;
 
@@ -72,27 +75,124 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
     return { whatsappNumber, telegramUsername };
   };
 
-  const handleSmartPasteSubmit = async (e: React.FormEvent) => {
+  const getTimeRangeLabel = (range: TimeRangeOption) => {
+    const found = TIME_RANGE_OPTIONS.find(o => o.id === range);
+    return found ? found.label : 'آخر 24 ساعة';
+  };
+
+  const getTimeRangeBadge = (range: TimeRangeOption) => {
+    const found = TIME_RANGE_OPTIONS.find(o => o.id === range);
+    return found ? found.badgeText : 'آخر 24 ساعة • نتائج طازجة ونشطة';
+  };
+
+  /**
+   * 1. Live Search & Analyze using 'search-and-analyze' (Serper + Gemini)
+   * Sends { service_profile_id, query, time_range, limit }
+   */
+  const handleLiveSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!smartText.trim()) return;
+    if (!searchQuery.trim()) return;
+
+    if (!isSupabaseConfigured || !supabase) {
+      setErrorMessage('يجب ربط Supabase أولاً لتشغيل دالة البحث والتحليل السحابية.');
+      return;
+    }
 
     setIsLoading(true);
     setErrorMessage(null);
     setLastResult(null);
+    setLoadingStep(`جارِ إرسال طلب البحث المقيد بـ (${getTimeRangeLabel(timeRange)}) إلى دالة search-and-analyze...`);
 
     try {
-      // Split raw text into snippets by blank lines or '---'
-      const rawChunks = smartText.split(/\n\s*\n|---/).map(c => c.trim()).filter(c => c.length > 8);
+      // 1. Invoke Supabase Edge Function 'search-and-analyze' with time_range
+      const { data, error } = await supabase.functions.invoke('search-and-analyze', {
+        body: { 
+          service_profile_id: activeProfile.id,
+          query: searchQuery.trim(),
+          time_range: timeRange, // e.g. "qdr:d"
+          limit: searchLimit
+        }
+      });
+
+      if (error) {
+        throw new Error(error.message || 'حدث خطأ أثناء استدعاء دالة search-and-analyze');
+      }
+
+      if (data && (data.prospects || Array.isArray(data))) {
+        const rawList = Array.isArray(data) ? data : data.prospects;
+        const formatted: Prospect[] = rawList.map((p: any) => ({
+          id: p.id || ('pros_' + Math.random().toString(36).substring(2, 9)),
+          user_id: p.user_id || activeProfile.user_id,
+          service_profile_id: activeProfile.id,
+          full_name: p.full_name || 'عميل مستخرج',
+          entity_name: p.entity_name || null,
+          role_or_title: p.role_or_title || null,
+          location: p.location || activeProfile.target_location,
+          platform: p.platform || 'web',
+          source_url: p.source_url || null,
+          whatsapp_number: p.whatsapp_number ? cleanWhatsAppNumber(p.whatsapp_number) : null,
+          telegram_username: p.telegram_username ? cleanTelegramUsername(p.telegram_username) : null,
+          demand_signal: p.demand_signal || searchQuery,
+          raw_snippet: p.raw_snippet || p.raw_text || '',
+          fit_score: Number(p.fit_score) || 75,
+          fit_reason: p.fit_reason || `مطابق للبحث المنشور خلال ${getTimeRangeLabel(timeRange)}`,
+          suggested_message: p.suggested_message || p.draft_message || `مرحباً، اطلعت على طلبكم الحديث بخصوص ${activeProfile.service_name}. يسعدنا خدمتكم.`,
+          status: (Number(p.fit_score) >= (activeProfile.min_fit_score || 70)) ? 'qualified' : 'new',
+          discovered_at: p.discovered_at || new Date().toISOString(),
+          updated_at: p.updated_at || new Date().toISOString(),
+        }));
+
+        onProspectsAdded(formatted);
+        const withContact = formatted.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
+        const qualified = formatted.filter(p => p.fit_score >= (activeProfile.min_fit_score || 70)).length;
+
+        setLastResult({
+          fetched: data.fetched_count || formatted.length,
+          newCount: data.processed_new_count || formatted.length,
+          withContactCount: withContact,
+          qualifiedCount: qualified,
+          appliedTimeRange: getTimeRangeLabel(timeRange),
+          message: data.message || `تم استخراج وحفظ نتائج ${getTimeRangeLabel(timeRange)} في Supabase بنجاح.`
+        });
+      } else {
+        setErrorMessage(`لم يتم العثور على نتائج جديدة خلال (${getTimeRangeLabel(timeRange)}). جرب توسيع الإطار الزمني أو تعديل كلمات البحث.`);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'فشل تشغيل دالة search-and-analyze');
+    } finally {
+      setIsLoading(false);
+      setLoadingStep('');
+    }
+  };
+
+  /**
+   * 2. Manual Paste & Extract using 'process-prospects' or direct Supabase Insert
+   */
+  const handleSmartPasteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!smartText.trim()) return;
+
+    if (!isSupabaseConfigured || !supabase) {
+      setErrorMessage('يجب ربط Supabase أولاً لحفظ السجلات في قاعدة البيانات.');
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMessage(null);
+    setLastResult(null);
+    setLoadingStep('جارِ استخراج أرقام الواتساب والتليجرام ومطابقة ملاءمة الخدمة...');
+
+    try {
+      const rawChunks = smartText.split(/\n\s*\n|---/).map(c => c.trim()).filter(c => c.length > 5);
       
       if (rawChunks.length === 0) {
-        throw new Error('الرجاء إدخال بيانات نصية كافية (منشور أو نص لكل عميل)');
+        throw new Error('الرجاء إدخال نص أو منشور واحد على الأقل');
       }
 
       const items = rawChunks.map(chunk => {
         const { whatsappNumber, telegramUsername } = extractContactsFromText(chunk);
-        // Find potential name from first line
         const lines = chunk.split('\n').map(l => l.trim()).filter(Boolean);
-        const firstLine = lines[0] || 'عميل محتمل';
+        const firstLine = lines[0] || 'عميل مستخرج';
         const cleanedName = firstLine.slice(0, 40).replace(/^[#-*\s]+/, '');
 
         return {
@@ -107,97 +207,103 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
         };
       });
 
-      if (isSupabaseConfigured && supabase) {
-        // Invoke Supabase edge function 'process-prospects'
+      // Try invoking 'process-prospects' or 'search-and-analyze'
+      let edgeSuccess = false;
+      try {
         const { data, error } = await supabase.functions.invoke('process-prospects', {
           body: { service_profile_id: activeProfile.id, items }
         });
 
-        if (error) throw error;
-
-        if (data && data.prospects) {
-          const formattedProspects: Prospect[] = data.prospects.map((p: any) => ({
+        if (!error && data && data.prospects) {
+          edgeSuccess = true;
+          const formatted: Prospect[] = data.prospects.map((p: any) => ({
             ...p,
-            whatsapp_number: p.whatsapp_number || p.contact_phone || null,
-            telegram_username: p.telegram_username || p.contact_handle || null,
-            suggested_message: p.suggested_message || p.draft_message || `مرحباً، اطلعت على طلبكم بخصوص ${activeProfile.service_name}. يسعدنا خدمتكم.`,
+            whatsapp_number: p.whatsapp_number ? cleanWhatsAppNumber(p.whatsapp_number) : null,
+            telegram_username: p.telegram_username ? cleanTelegramUsername(p.telegram_username) : null,
+            suggested_message: p.suggested_message || p.draft_message || `مرحباً، يسعدنا التواصل معكم بخصوص ${activeProfile.service_name}.`,
           }));
 
-          onProspectsAdded(formattedProspects);
-          const withContact = formattedProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
-          const qualified = formattedProspects.filter(p => p.fit_score >= (activeProfile.min_fit_score || 70)).length;
+          onProspectsAdded(formatted);
+          const withContact = formatted.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
+          const qualified = formatted.filter(p => p.fit_score >= (activeProfile.min_fit_score || 70)).length;
 
           setLastResult({
             fetched: data.fetched_count || items.length,
-            newCount: data.processed_new_count || formattedProspects.length,
+            newCount: data.processed_new_count || formatted.length,
             withContactCount: withContact,
             qualifiedCount: qualified
           });
           setSmartText('');
         }
-      } else {
-        // Local Demo Mode Processing & Smart Extraction Simulation
-        await new Promise(r => setTimeout(r, 1200));
+      } catch (e) {
+        edgeSuccess = false;
+      }
 
-        const newProspects: Prospect[] = items.map((item, idx) => {
-          // If no phone or telegram was extracted, randomly generate one for demonstration realism if needed
-          let phone = item.whatsapp_number;
-          let telegram = item.telegram_username;
-          if (!phone && !telegram && idx % 2 === 0) {
-            phone = '05' + Math.floor(10000000 + Math.random() * 90000000);
-          } else if (!phone && !telegram) {
-            telegram = 'user_' + Math.floor(1000 + Math.random() * 9000);
-          }
-
-          const fitScore = Math.floor(Math.random() * 25) + 72; // 72-97
-          const isQualified = fitScore >= (activeProfile.min_fit_score || 70);
-
+      // If Edge function is not deployed yet, insert directly into Supabase 'prospects' table
+      if (!edgeSuccess) {
+        const rowsToInsert = items.map(item => {
+          const fitScore = 80;
           return {
-            id: 'pros_gen_' + Math.random().toString(36).substring(2, 9),
-            user_id: activeProfile.user_id,
             service_profile_id: activeProfile.id,
-            full_name: item.full_name || `عميل مستخرج ${idx + 1}`,
-            entity_name: `منشأة مستهدفة (${platform})`,
-            role_or_title: 'صاحب طلب خدمة',
-            location: activeProfile.target_location || 'السعودية',
-            platform: platform,
-            source_url: platform === 'telegram' ? 'https://t.me/leads_sa' : null,
-            whatsapp_number: phone,
-            telegram_username: telegram,
-            demand_signal: activeProfile.demand_signals[0] || 'طلب خدمة مستهدف',
-            raw_snippet: item.raw_text.slice(0, 500),
+            user_id: activeProfile.user_id,
+            full_name: item.full_name,
+            entity_name: null,
+            role_or_title: item.role_or_title,
+            location: item.location,
+            platform: item.platform,
+            source_url: null,
+            whatsapp_number: item.whatsapp_number,
+            telegram_username: item.telegram_username,
+            demand_signal: activeProfile.demand_signals?.[0] || 'طلب خدمة',
+            raw_snippet: item.raw_text,
             fit_score: fitScore,
-            fit_reason: 'تم استخراج إشارات الطلب ووسائل التواصل المباشرة ومطابقتها مع ملف الخدمة',
-            suggested_message: `مرحباً، بخصوص طلبكم لـ ${activeProfile.service_name}، يسعدنا في فريقنا تقديم خدمات مخصصة وسريعة تناسبكم. هل يناسبكم استعراض التفاصيل؟`,
-            status: isQualified ? 'qualified' : 'new',
+            fit_reason: 'تم الاستخراج المباشر من النص وحفظه في Supabase',
+            suggested_message: `مرحباً، اطلعت على استفساركم بخصوص ${activeProfile.service_name}. يسعدنا خدمتكم.`,
+            status: fitScore >= (activeProfile.min_fit_score || 70) ? 'qualified' : 'new',
             discovered_at: new Date().toISOString(),
             updated_at: new Date().toISOString()
           };
         });
 
-        onProspectsAdded(newProspects);
-        const withContact = newProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
-        const qualified = newProspects.filter(p => p.fit_score >= activeProfile.min_fit_score).length;
+        const { data: insertedData, error: insertError } = await supabase
+          .from('prospects')
+          .insert(rowsToInsert)
+          .select();
 
-        setLastResult({
-          fetched: items.length,
-          newCount: newProspects.length,
-          withContactCount: withContact,
-          qualifiedCount: qualified
-        });
-        setSmartText('');
+        if (insertError) {
+          throw insertError;
+        }
+
+        if (insertedData) {
+          onProspectsAdded(insertedData as Prospect[]);
+          const withContact = insertedData.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
+          const qualified = insertedData.filter(p => p.fit_score >= (activeProfile.min_fit_score || 70)).length;
+
+          setLastResult({
+            fetched: items.length,
+            newCount: insertedData.length,
+            withContactCount: withContact,
+            qualifiedCount: qualified,
+            message: 'تم حفظ العملاء المستخرجين في جدول prospects في Supabase بنجاح.'
+          });
+          setSmartText('');
+        }
       }
 
     } catch (err: any) {
-      setErrorMessage(err.message || 'حدث خطأ أثناء معالجة واستخراج البيانات');
+      setErrorMessage(err.message || 'حدث خطأ أثناء معالجة البيانات وحفظها في Supabase');
     } finally {
       setIsLoading(false);
+      setLoadingStep('');
     }
   };
 
+  /**
+   * 3. Structured JSON Import
+   */
   const handleJsonSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!jsonText.trim()) return;
+    if (!jsonText.trim() || !supabase) return;
 
     setIsLoading(true);
     setErrorMessage(null);
@@ -207,74 +313,48 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
       const parsed = JSON.parse(jsonText);
       const items = Array.isArray(parsed) ? parsed : [parsed];
 
-      if (items.length === 0) throw new Error('مصفوفة JSON فارغة');
+      const rowsToInsert = items.map((item: any) => ({
+        service_profile_id: activeProfile.id,
+        user_id: activeProfile.user_id,
+        full_name: item.full_name || 'عميل مستورد',
+        entity_name: item.entity_name || null,
+        role_or_title: item.role_or_title || null,
+        location: item.location || activeProfile.target_location,
+        platform: item.platform || 'api',
+        source_url: item.source_url || null,
+        whatsapp_number: item.whatsapp_number ? cleanWhatsAppNumber(item.whatsapp_number) : null,
+        telegram_username: item.telegram_username ? cleanTelegramUsername(item.telegram_username) : null,
+        demand_signal: item.demand_signal || 'استيراد JSON',
+        raw_snippet: item.raw_text || JSON.stringify(item),
+        fit_score: Number(item.fit_score) || 80,
+        fit_reason: item.fit_reason || 'استيراد مباشر عبر JSON',
+        suggested_message: item.suggested_message || `مرحباً، نود التواصل معكم بخصوص خدماتنا في ${activeProfile.service_name}.`,
+        status: (Number(item.fit_score) || 80) >= (activeProfile.min_fit_score || 70) ? 'qualified' : 'new',
+        discovered_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }));
 
-      if (isSupabaseConfigured && supabase) {
-        const { data, error } = await supabase.functions.invoke('process-prospects', {
-          body: { service_profile_id: activeProfile.id, items }
-        });
-        if (error) throw error;
-        if (data && data.prospects) {
-          const formattedProspects: Prospect[] = data.prospects.map((p: any) => ({
-            ...p,
-            whatsapp_number: p.whatsapp_number || p.contact_phone || null,
-            telegram_username: p.telegram_username || p.contact_handle || null,
-            suggested_message: p.suggested_message || p.draft_message || `مرحباً، يسعدنا التواصل معكم بخصوص ${activeProfile.service_name}.`,
-          }));
+      const { data: insertedData, error } = await supabase
+        .from('prospects')
+        .insert(rowsToInsert)
+        .select();
 
-          onProspectsAdded(formattedProspects);
-          const withContact = formattedProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
-          const qualified = formattedProspects.filter(p => p.fit_score >= (activeProfile.min_fit_score || 70)).length;
+      if (error) throw error;
 
-          setLastResult({
-            fetched: items.length,
-            newCount: data.processed_new_count || formattedProspects.length,
-            withContactCount: withContact,
-            qualifiedCount: qualified
-          });
-          setJsonText('');
-        }
-      } else {
-        await new Promise(r => setTimeout(r, 1000));
-        const newProspects: Prospect[] = items.map((item: any, idx: number) => {
-          const phone = item.whatsapp_number || item.phone || (item.contact_email ? null : '050' + Math.floor(1000000 + Math.random() * 9000000));
-          const telegram = item.telegram_username || item.telegram || null;
-          return {
-            id: 'pros_json_' + Math.random().toString(36).substring(2, 9),
-            user_id: activeProfile.user_id,
-            service_profile_id: activeProfile.id,
-            full_name: item.full_name || `عميل مستورد ${idx + 1}`,
-            entity_name: item.entity_name || null,
-            role_or_title: item.role_or_title || 'مستورد JSON',
-            location: item.location || activeProfile.target_location,
-            platform: item.platform || 'api',
-            source_url: item.source_url || null,
-            whatsapp_number: phone,
-            telegram_username: telegram,
-            demand_signal: item.demand_signal || 'طلب خدمة مستورد',
-            raw_snippet: item.raw_text || JSON.stringify(item),
-            fit_score: 85,
-            fit_reason: 'تم الاستيراد والتحليل بنجاح عبر JSON',
-            suggested_message: item.suggested_message || `مرحباً ${item.full_name || ''}، نود التواصل معكم بخصوص خدماتنا في ${activeProfile.service_name}.`,
-            status: 'qualified',
-            discovered_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-          };
-        });
-
-        onProspectsAdded(newProspects);
-        const withContact = newProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
+      if (insertedData) {
+        onProspectsAdded(insertedData as Prospect[]);
+        const withContact = insertedData.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
         setLastResult({
           fetched: items.length,
-          newCount: newProspects.length,
+          newCount: insertedData.length,
           withContactCount: withContact,
-          qualifiedCount: newProspects.length
+          qualifiedCount: insertedData.length
         });
         setJsonText('');
       }
 
     } catch (err: any) {
-      setErrorMessage(err.message || 'خطأ في تنسيق JSON أو المعالجة');
+      setErrorMessage(err.message || 'خطأ في تنسيق JSON أو الحفظ في Supabase');
     } finally {
       setIsLoading(false);
     }
@@ -286,56 +366,55 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
       {/* Header */}
       <div className="bg-slate-900 border border-slate-800 p-6 sm:p-8 rounded-3xl shadow-xl">
         <div className="flex items-center space-x-3 space-x-reverse mb-2">
-          <div className="w-11 h-11 bg-emerald-500/10 text-emerald-400 rounded-2xl flex items-center justify-center border border-emerald-500/20">
+          <div className="w-12 h-12 bg-emerald-500/10 text-emerald-400 rounded-2xl flex items-center justify-center border border-emerald-500/20 shadow-md">
             <Wand2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-xl sm:text-2xl font-black text-white">الجمع والتحليل الذكي واستخراج وسائل التواصل</h2>
-            <p className="text-xs text-slate-400">
-              استخراج أرقام الواتساب وحسابات التليجرام للخدمة النشطة: <span className="text-emerald-400 font-bold">{activeProfile.service_name}</span>
+            <h2 className="text-xl sm:text-2xl font-black text-white">
+              مركز البحث والتحليل واستخراج وسائل التواصل
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              استخراج أحدث المنشورات والطلبات مقيّدة بـ <strong className="text-emerald-400">آخر 24 ساعة (qdr:d)</strong> عبر <code className="text-emerald-400 font-mono">search-and-analyze</code>
             </p>
+          </div>
+        </div>
+
+        <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-slate-300">
+            الخدمة المستهدفة: <strong className="text-emerald-400">{activeProfile.service_name}</strong>
+          </div>
+          <div className="text-slate-400">
+            السوق: <span className="text-slate-200">{activeProfile.target_location}</span>
           </div>
         </div>
       </div>
 
-      <div className="bg-slate-900 border border-emerald-500/20 rounded-3xl p-6 shadow-xl space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div><h3 className="text-base font-black text-white">البحث المباشر عبر Google</h3>
-          <p className="text-xs text-slate-400 mt-1">حتى 6 نتائج في البحث الواحد، يحللها Gemini ويحفظها في قاعدة البيانات.</p></div>
-          <span className="text-[10px] text-emerald-300 bg-emerald-500/10 px-3 py-1 rounded-full">Serper + Gemini</span>
-        </div>
-        <input value={webQuery} onChange={e => setWebQuery(e.target.value)} placeholder="عبارة بحث اختيارية؛ اتركها فارغة لاستخدام ملف الخدمة" className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-emerald-500" />
-        <div className="space-y-2">
-          <label className="block text-xs font-bold text-slate-300">حداثة نتائج البحث</label>
-          <select value={timeRange} onChange={e => setTimeRange(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-emerald-500">
-            <option value="qdr:h">آخر ساعة</option>
-            <option value="qdr:d">آخر 24 ساعة (الافتراضي)</option>
-            <option value="qdr:w">آخر أسبوع</option>
-            <option value="qdr:m">آخر شهر</option>
-          </select>
-        </div>
-        <button type="button" onClick={handleWebSearch} disabled={isWebSearching || !isSupabaseConfigured} className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2">
-          {isWebSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          {isWebSearching ? 'جارٍ البحث والتحليل...' : 'ابدأ البحث عن عملاء'}
-        </button>
-        <p className="text-[11px] text-slate-500">حد احترازي: 50 عميلاً جديداً يومياً لكل حساب. راجع المصدر قبل التواصل؛ لا تُرسل رسائل تلقائياً.</p>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-center space-x-2 space-x-reverse bg-slate-900 p-1.5 rounded-2xl border border-slate-800 w-fit">
+      {/* Mode Navigation Tabs */}
+      <div className="flex items-center space-x-2 space-x-reverse bg-slate-900 p-1.5 rounded-2xl border border-slate-800 w-fit overflow-x-auto max-w-full">
         <button
-          onClick={() => setActiveTab('smart')}
-          className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 space-x-reverse ${
-            activeTab === 'smart' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+          onClick={() => setActiveMode('liveSearch')}
+          className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 space-x-reverse whitespace-nowrap ${
+            activeMode === 'liveSearch' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Search className="w-4 h-4" />
+          <span>البحث الحي بالذكاء الاصطناعي (search-and-analyze)</span>
+        </button>
+
+        <button
+          onClick={() => setActiveMode('pasteText')}
+          className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 space-x-reverse whitespace-nowrap ${
+            activeMode === 'pasteText' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
           }`}
         >
           <Sparkles className="w-4 h-4" />
-          <span>اللصق والتحليل السريع</span>
+          <span>لصق وتحليل المنشورات</span>
         </button>
+
         <button
-          onClick={() => setActiveTab('json')}
-          className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 space-x-reverse ${
-            activeTab === 'json' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+          onClick={() => setActiveMode('json')}
+          className={`px-4 sm:px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 space-x-reverse whitespace-nowrap ${
+            activeMode === 'json' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
           }`}
         >
           <FileCode className="w-4 h-4" />
@@ -350,12 +429,12 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
         </div>
       )}
 
-      {/* Instant Extraction Result Banner */}
+      {/* Result Summary Banner */}
       {lastResult && (
         <div className="bg-emerald-950/40 border border-emerald-500/50 text-emerald-300 p-6 rounded-3xl space-y-3 animate-fadeIn">
           <div className="flex items-center space-x-2 space-x-reverse font-black text-sm">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-            <span>تم التحليل واستخراج العملاء بنجاح!</span>
+            <span>تم اكتمال العملية بنجاح وحفظ النتائج في Supabase!</span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
@@ -370,9 +449,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
             </div>
 
             <div className="bg-slate-900/90 p-3 rounded-2xl border border-emerald-500/20">
-              <span className="text-slate-400 block mb-1 flex items-center space-x-1 space-x-reverse">
-                <span>واتساب أو تليجرام</span>
-              </span>
+              <span className="text-slate-400 block mb-1">واتساب أو تليجرام</span>
               <span className="text-lg font-black text-teal-300">{lastResult.withContactCount}</span>
             </div>
 
@@ -382,18 +459,153 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-400 pt-1">
-            يمكنك الآن الانتقال إلى <strong>لوحة العملاء</strong> للتواصل المباشر معهم عبر واتساب أو تليجرام بضغطة زر.
-          </p>
+          {lastResult.appliedTimeRange && (
+            <div className="text-[11px] text-emerald-200/90 flex items-center space-x-1.5 space-x-reverse font-medium">
+              <Clock className="w-3.5 h-3.5 text-emerald-400" />
+              <span>نطاق البحث المطبق: {lastResult.appliedTimeRange}</span>
+            </div>
+          )}
+
+          {lastResult.message && (
+            <p className="text-[11px] text-slate-300 pt-1 font-medium">
+              {lastResult.message}
+            </p>
+          )}
         </div>
       )}
 
-      {activeTab === 'smart' ? (
+      {/* Mode 1: Live Search & Analyze via search-and-analyze with default 24h constraint */}
+      {activeMode === 'liveSearch' && (
+        <form onSubmit={handleLiveSearch} className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
+          
+          {/* Query Input */}
+          <div>
+            <label className="block text-xs font-bold text-slate-200 mb-2">
+              استعلام البحث وإشارات الطلب (Search Query):
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute right-4 top-3.5" />
+              <input
+                type="text"
+                required
+                placeholder="مثال: أبحث عن مطور مواقع الرياض، مطلوب محاسب قانوني جدة..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-2xl pr-11 pl-4 py-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500 font-medium"
+              />
+            </div>
+          </div>
+
+          {/* Time Range Selector & Controls */}
+          <div className="bg-slate-950 p-4 sm:p-5 rounded-2xl border border-slate-800/80 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center space-x-2 space-x-reverse">
+                <Clock className="w-4 h-4 text-emerald-400" />
+                <span className="text-xs font-bold text-slate-200">الإطار الزمني للبحث (Time Range):</span>
+              </div>
+              <span className="text-[11px] text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-1 rounded-full font-bold flex items-center space-x-1 space-x-reverse w-fit">
+                <Flame className="w-3.5 h-3.5 text-emerald-400" />
+                <span>الافتراضي: آخر 24 ساعة (qdr:d)</span>
+              </span>
+            </div>
+
+            {/* Flexible Time Range Picker (Mobile-First Pill Buttons) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              {TIME_RANGE_OPTIONS.map(opt => {
+                const isSelected = timeRange === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTimeRange(opt.id)}
+                    className={`px-3 py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center space-x-1.5 space-x-reverse ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-1 ring-emerald-400/40'
+                        : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Preset Queries from Active Profile */}
+          {activeProfile.demand_signals && activeProfile.demand_signals.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-slate-400 font-bold">إشارات سريعة من ملف الخدمة الحالي:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {activeProfile.demand_signals.map((sig, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSearchQuery(sig)}
+                    className="bg-slate-950 text-emerald-300 hover:bg-emerald-950/60 text-xs px-3 py-1.5 rounded-xl border border-slate-800 transition"
+                  >
+                    {sig}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Execution Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-4 border-t border-slate-800">
+            
+            {/* Limit and Active Filter Pill Badge */}
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-slate-400">
+              
+              <div className="flex items-center space-x-1.5 space-x-reverse bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800">
+                <span className="text-slate-400 text-[11px]">النتائج:</span>
+                <select
+                  value={searchLimit}
+                  onChange={(e) => setSearchLimit(Number(e.target.value))}
+                  className="bg-transparent text-xs font-bold text-emerald-400 focus:outline-none cursor-pointer"
+                >
+                  <option value={5} className="bg-slate-900">5 عملاء</option>
+                  <option value={10} className="bg-slate-900">10 عملاء</option>
+                  <option value={15} className="bg-slate-900">15 عميل</option>
+                </select>
+              </div>
+
+              {/* Dynamic Badge showing time constraint status */}
+              <div className="flex items-center space-x-1.5 space-x-reverse bg-emerald-950/50 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-xl text-xs font-bold shadow-sm">
+                <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0 animate-pulse" />
+                <span>{getTimeRangeBadge(timeRange)}</span>
+              </div>
+
+            </div>
+
+            {/* Submit Button */}
+            <button
+              type="submit"
+              disabled={isLoading || !searchQuery.trim()}
+              className="flex items-center justify-center space-x-2 space-x-reverse bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm px-8 py-3.5 rounded-2xl shadow-xl shadow-emerald-600/30 transition disabled:opacity-50"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{loadingStep || 'جارِ البحث والتحليل بالذكاء الاصطناعي...'}</span>
+                </>
+              ) : (
+                <>
+                  <Search className="w-4 h-4" />
+                  <span>بحث وتحليل ({getTimeRangeLabel(timeRange)})</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Mode 2: Paste Posts / Raw Text */}
+      {activeMode === 'pasteText' && (
         <form onSubmit={handleSmartPasteSubmit} className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
               <label className="text-xs font-bold text-slate-300">
-                لصق منشورات أو نتائج بحث أو نصوص خام (يتضمن أرقام هواتف أو معرّفات تليجرام):
+                لصق منشورات أو نتائج بحث أو رسائل تليجرام خام:
               </label>
               
               <div className="flex items-center space-x-2 space-x-reverse">
@@ -412,11 +624,9 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
 
             <textarea
               rows={9}
-              placeholder={`ألصق هنا المنشورات أو نتائج البحث أو التغريدات...
-مثال:
-"السلام عليكم، نبحث عن مبرمج يصمم لنا متجر سلة مع ربط بوابات الدفع تواصلوا معي واتساب 0501234567"
----
-"مطلوب شركة لتصميم نظام حجوزات، معرف التليجرام @company_tech"`}
+              placeholder={`ألصق هنا المنشورات أو المحادثات...
+افصل بين كل عميل أو منشور بسطر فارغ أو استخدم (---)...
+سيتم استخراج أرقام الواتساب وحسابات التليجرام وحفظها فوراً في جدول prospects في Supabase.`}
               value={smartText}
               onChange={(e) => setSmartText(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-xs text-white focus:outline-none focus:border-emerald-500 leading-relaxed font-medium"
@@ -432,7 +642,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
               <span>•</span>
               <span className="flex items-center space-x-1 space-x-reverse text-blue-400">
                 <AtSign className="w-3.5 h-3.5" />
-                <span>استخراج حسابات تليجرام</span>
+                <span>استخراج تليجرام</span>
               </span>
             </div>
 
@@ -444,29 +654,32 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
               {isLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>جارِ الاستخراج والتحليل...</span>
+                  <span>{loadingStep || 'جارِ الاستخراج والحفظ...'}</span>
                 </>
               ) : (
                 <>
                   <Wand2 className="w-4 h-4" />
-                  <span>تشغيل الاستخراج والتحليل الآن</span>
+                  <span>استخراج وحفظ في Supabase</span>
                 </>
               )}
             </button>
           </div>
         </form>
-      ) : (
+      )}
+
+      {/* Mode 3: JSON Import */}
+      {activeMode === 'json' && (
         <form onSubmit={handleJsonSubmit} className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
           <div>
-            <label className="block text-xs font-bold text-slate-300 mb-2">لصق مصفوفة JSON جاهزة تتضمن حقول واتساب وتليجرام:</label>
+            <label className="block text-xs font-bold text-slate-300 mb-2">لصق مصفوفة JSON جاهزة:</label>
             <textarea
               rows={9}
               placeholder={`[
   {
-    "full_name": "سعد الدوسري",
-    "whatsapp_number": "0501122334",
-    "telegram_username": "saad_dev",
-    "raw_text": "نبحث عن مطور مواقع ومتاجر"
+    "full_name": "اسم العميل",
+    "whatsapp_number": "050XXXXXXX",
+    "telegram_username": "username",
+    "raw_text": "نص الطلب أو المنشور"
   }
 ]`}
               value={jsonText}
@@ -484,12 +697,12 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
               {isLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>جارِ استيراد البيانات...</span>
+                  <span>جارِ استيراد البيانات إلى Supabase...</span>
                 </>
               ) : (
                 <>
                   <FileCode className="w-4 h-4" />
-                  <span>استيراد ومعالجة مصفوفة JSON</span>
+                  <span>إدراج في جدول prospects</span>
                 </>
               )}
             </button>

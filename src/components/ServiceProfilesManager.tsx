@@ -24,7 +24,7 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
   const handleOpenCreate = () => {
     setEditingProfile({
       id: 'prof_' + Math.random().toString(36).substring(2, 9),
-      user_id: 'demo_user',
+      user_id: '',
       service_name: '',
       category: '',
       target_audience: '',
@@ -78,7 +78,7 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-900 border border-slate-800 p-6 sm:p-8 rounded-3xl shadow-xl">
         <div>
-          <h2 className="text-2xl font-black text-white">إدارة ملفات الخدمات (Service Profiles)</h2>
+          <h2 className="text-2xl font-black text-white">إدارة ملفات الخدمات الحقيقية (Service Profiles)</h2>
           <p className="text-xs text-slate-400 mt-1">تحديد إشارات الحاجة، العرض المقدم، وأسلوب رسائل الواتساب والتليجرام المقترحة</p>
         </div>
 
@@ -92,41 +92,60 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
       </div>
 
       {/* Profiles Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {profiles.map(p => {
-          const isActive = p.id === activeProfileId;
-          return (
-            <div
-              key={p.id}
-              className={`bg-slate-900 border rounded-3xl p-6 shadow-xl flex flex-col justify-between space-y-5 transition ${
-                isActive ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-800 hover:border-slate-700'
-              }`}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div>
-                    <div className="flex items-center space-x-2 space-x-reverse">
-                      <h3 className="text-lg font-black text-white">{p.service_name}</h3>
-                      {isActive && (
-                        <span className="bg-emerald-500/20 text-emerald-300 text-[10px] px-2.5 py-0.5 rounded-full font-bold border border-emerald-500/30">
-                          النشط حالياً
-                        </span>
-                      )}
+      {profiles.length === 0 ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-10 sm:p-14 text-center space-y-4">
+          <div className="w-16 h-16 bg-slate-800 text-slate-500 rounded-3xl mx-auto flex items-center justify-center border border-slate-700/60">
+            <Briefcase className="w-8 h-8" />
+          </div>
+          <div>
+            <h3 className="text-lg font-black text-white">لا توجد ملفات خدمات محفوظة في Supabase بعد</h3>
+            <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+              أضف أول ملف خدمة لتحديد ما تقدمه وفئات العملاء المستهدفة، لتبدأ بالبحث والتحليل واستخراج أرقام الواتساب والتليجرام.
+            </p>
+          </div>
+          <button
+            onClick={handleOpenCreate}
+            className="inline-flex items-center space-x-2 space-x-reverse bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-6 py-3 rounded-xl shadow-lg shadow-emerald-600/30 transition"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إنشاء أول ملف خدمة الآن</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {profiles.map(p => {
+            const isActive = p.id === activeProfileId;
+            return (
+              <div
+                key={p.id}
+                className={`bg-slate-900 border rounded-3xl p-6 shadow-xl flex flex-col justify-between space-y-5 transition ${
+                  isActive ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <div>
+                      <div className="flex items-center space-x-2 space-x-reverse">
+                        <h3 className="text-lg font-black text-white">{p.service_name}</h3>
+                        {isActive && (
+                          <span className="bg-emerald-500/20 text-emerald-300 text-[10px] px-2.5 py-0.5 rounded-full font-bold border border-emerald-500/30">
+                            النشط حالياً
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-400 font-medium mt-1">
+                        القطاع: <span className="text-slate-200">{p.category || 'غير محدد'}</span> • السوق: <span className="text-slate-200">{p.target_location}</span>
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-400 font-medium mt-1">
-                      القطاع: <span className="text-slate-200">{p.category || 'غير محدد'}</span> • السوق: <span className="text-slate-200">{p.target_location}</span>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center space-x-1 space-x-reverse">
-                    <button
-                      onClick={() => handleOpenEdit(p)}
-                      className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
-                      title="تعديل الملف"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    {profiles.length > 1 && (
+                    <div className="flex items-center space-x-1 space-x-reverse">
+                      <button
+                        onClick={() => handleOpenEdit(p)}
+                        className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                        title="تعديل الملف"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
                       <button
                         onClick={() => onDeleteProfile(p.id)}
                         className="p-2 rounded-xl bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white transition"
@@ -134,55 +153,55 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
-                    )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 mb-4">
+                    <div className="text-xs text-slate-400 font-bold">الفئة المستهدفة: <span className="text-slate-200 font-normal">{p.target_audience}</span></div>
+                    <p className="text-xs text-slate-300 bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 leading-relaxed">
+                      {p.offer_summary}
+                    </p>
+                  </div>
+
+                  {/* Tags for Demand Signals */}
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-bold text-slate-400">إشارات الطلب المحددة:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {p.demand_signals && p.demand_signals.length > 0 ? (
+                        p.demand_signals.map((sig, idx) => (
+                          <span key={idx} className="bg-slate-950 text-emerald-300 text-[10px] px-2.5 py-1 rounded-lg border border-slate-800 font-medium">
+                            {sig}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-slate-500 text-xs italic">لم تُحدد إشارات بعد</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-2 mb-4">
-                  <div className="text-xs text-slate-400 font-bold">الفئة المستهدفة: <span className="text-slate-200 font-normal">{p.target_audience}</span></div>
-                  <p className="text-xs text-slate-300 bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 leading-relaxed">
-                    {p.offer_summary}
-                  </p>
-                </div>
-
-                {/* Tags for Demand Signals */}
-                <div className="space-y-2">
-                  <span className="text-[11px] font-bold text-slate-400">إشارات الطلب المحددة:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {p.demand_signals && p.demand_signals.length > 0 ? (
-                      p.demand_signals.map((sig, idx) => (
-                        <span key={idx} className="bg-slate-950 text-emerald-300 text-[10px] px-2.5 py-1 rounded-lg border border-slate-800 font-medium">
-                          {sig}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-slate-500 text-xs italic">لم تُحدد إشارات بعد</span>
-                    )}
+                {/* Bottom bar */}
+                <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
+                  <div className="text-slate-400">
+                    <span>الحد الأدنى لدرجة الملاءمة: </span>
+                    <span className="font-bold text-emerald-400">{p.min_fit_score}%</span>
                   </div>
+
+                  {!isActive && (
+                    <button
+                      onClick={() => onSelectProfile(p.id)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-md"
+                    >
+                      تفعيل كخدمة نشطة
+                    </button>
+                  )}
                 </div>
+
               </div>
-
-              {/* Bottom bar */}
-              <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
-                <div className="text-slate-400">
-                  <span>الحد الأدنى لدرجة الملاءمة: </span>
-                  <span className="font-bold text-emerald-400">{p.min_fit_score}%</span>
-                </div>
-
-                {!isActive && (
-                  <button
-                    onClick={() => onSelectProfile(p.id)}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition shadow-md"
-                  >
-                    تفعيل كخدمة نشطة
-                  </button>
-                )}
-              </div>
-
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Create / Edit Modal */}
       {isModalOpen && editingProfile && (
@@ -338,7 +357,7 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
                   type="submit"
                   className="px-6 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg transition"
                 >
-                  حفظ ملف الخدمة
+                  حفظ ملف الخدمة في Supabase
                 </button>
               </div>
             </form>

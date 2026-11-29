@@ -6,6 +6,7 @@ export interface ServiceProfile {
   target_audience: string;
   target_location: string;
   demand_signals: string[];
+  search_queries?: string[];
   offer_summary: string;
   outreach_tone: string;
   min_fit_score: number;
