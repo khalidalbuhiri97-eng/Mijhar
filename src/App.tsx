@@ -9,6 +9,7 @@ import { OnboardingView } from './components/OnboardingView';
 import { ServiceProfile, Prospect } from './types';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 import { isValidUUID } from './utils/uuid';
+import { AuthView } from './components/AuthView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('pipeline');
@@ -17,15 +18,32 @@ export default function App() {
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<any>(null);
+  const [authReady, setAuthReady] = useState(false);
 
-  // Fetch real data from Supabase
   useEffect(() => {
-    loadRealSupabaseData();
+    if (!supabase) { setAuthReady(true); return; }
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setAuthUser(data.session?.user ?? null);
+      setAuthReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setAuthUser(session?.user ?? null);
+      setAuthReady(true);
+    });
+    return () => { mounted = false; listener.subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    if (authUser?.id) loadRealSupabaseData();
+    else { setProfiles([]); setProspects([]); setIsLoading(false); }
+  }, [authUser?.id]);
 
   const loadRealSupabaseData = async () => {
     setIsLoading(true);
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isSupabaseConfigured || !supabase || !authUser?.id) {
       setProfiles([]);
       setProspects([]);
       setIsLoading(false);
@@ -37,6 +55,7 @@ export default function App() {
       const { data: profsData, error: profsError } = await supabase
         .from('service_profiles')
         .select('*')
+        .eq('user_id', authUser.id)
         .order('created_at', { ascending: false });
 
       if (profsError) {
@@ -61,6 +80,7 @@ export default function App() {
       const { data: prosData, error: prosError } = await supabase
         .from('prospects')
         .select('*')
+        .eq('user_id', authUser.id)
         .order('discovered_at', { ascending: false });
 
       if (prosError) {
@@ -92,6 +112,9 @@ export default function App() {
     if (!isSupabaseConfigured || !supabase) return;
 
     try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user) throw new Error('يجب تسجيل الدخول قبل حفظ ملف الخدمة.');
       const isExisting = Boolean(
         savedProfile.id &&
         isValidUUID(savedProfile.id) &&
@@ -99,14 +122,14 @@ export default function App() {
       );
       
       // Get current user id if available and valid UUID
-      const { data: userData } = await supabase.auth.getUser();
-      const currentUserId = userData?.user?.id;
-      const validUserId = isValidUUID(currentUserId)
-        ? currentUserId
-        : (isValidUUID(savedProfile.user_id) ? savedProfile.user_id : null);
+      const currentUserId = authData.user.id;
+      const validUserId = isValidUUID(currentUserId) ? currentUserId : null;
+      if (!validUserId) throw new Error('معرّف المستخدم غير صالح. أعد تسجيل الدخول.');
 
       const profilePayload: Record<string, any> = {
+        name: savedProfile.service_name.trim(),
         service_name: savedProfile.service_name.trim(),
+        user_id: validUserId,
         category: savedProfile.category?.trim() || '',
         target_audience: savedProfile.target_audience?.trim() || '',
         target_location: savedProfile.target_location?.trim() || 'المملكة العربية السعودية',
@@ -118,9 +141,6 @@ export default function App() {
         is_active: Boolean(savedProfile.is_active || profiles.length === 0),
       };
 
-      if (validUserId) {
-        profilePayload.user_id = validUserId;
-      }
 
       let data: ServiceProfile | null = null;
       let error: any = null;
@@ -250,6 +270,13 @@ export default function App() {
         )}
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          {!isSupabaseConfigured ? (
+            <div className="mx-auto max-w-xl rounded-2xl border border-amber-700 bg-amber-950/40 p-6 text-center text-sm text-amber-200">اتصال Supabase غير مضبوط. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY في إعدادات النشر ثم أعد النشر.</div>
+          ) : !authReady ? (
+            <div className="py-16 text-center text-slate-400">جارٍ التحقق من جلسة الدخول...</div>
+          ) : !authUser ? (
+            <AuthView />
+          ) : (
           
           {/* 1. Onboarding if Supabase is not configured or no profiles exist */}
           {(!isSupabaseConfigured || profiles.length === 0) ? (
@@ -301,6 +328,7 @@ export default function App() {
             />
           )}
 
+          )}
         </main>
       </div>
 
@@ -320,12 +348,13 @@ export default function App() {
       </footer>
 
       {/* Settings Modal */}
-      <SettingsModal
+      {authUser && <button onClick={() => supabase?.auth.signOut()} className="mx-auto mb-5 block text-xs text-slate-500 hover:text-white">تسجيل الخروج</button>}
+      {authUser && <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         activeProfileId={activeProfileId}
         onDataCleared={loadRealSupabaseData}
-      />
+      />}
 
     </div>
   );
