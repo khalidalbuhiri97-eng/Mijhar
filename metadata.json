@@ -1,0 +1,6 @@
+{
+  "name": "مِجْهَار | Majhaar Lead & Marketing Engine",
+  "description": "محرك بحث وتسويق آلي ذكي لجميع أنواع الخدمات والعملاء المحتملين مدعوم بالذكاء الاصطناعي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
