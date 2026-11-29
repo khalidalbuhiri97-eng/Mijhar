@@ -12,9 +12,17 @@ export interface ServiceProfile {
   min_fit_score: number;
   is_active: boolean;
   created_at: string;
+  name?: string;
+  description?: string;
+  ideal_customer_profile?: string;
+  value_proposition?: string;
+  daily_outreach_cap?: number;
+  timezone?: string;
+  auto_send_enabled?: boolean;
+  allow_followups?: boolean;
 }
 
-export type ProspectStatus = 'new' | 'qualified' | 'contacted' | 'replied' | 'converted' | 'ignored';
+export type ProspectStatus = 'new' | 'qualified' | 'approved' | 'contacted' | 'replied' | 'rejected' | 'do_not_contact';
 
 export interface Prospect {
   id: string;
@@ -36,17 +44,24 @@ export interface Prospect {
   status: ProspectStatus;
   discovered_at: string;
   updated_at: string;
+  contact_email?: string | null;
+  consent_basis?: string | null;
+  opted_out?: boolean;
 }
 
 export interface AgentRun {
   id: string;
   service_profile_id: string;
-  run_type: string;
-  status: 'running' | 'completed' | 'failed';
-  fetched_count: number;
-  with_contact_count: number;
-  qualified_count: number;
-  error_message: string | null;
+  run_type: 'process' | 'outreach' | 'ingest';
+  status: 'running' | 'completed' | 'partial' | 'failed';
+  input_count: number;
+  processed_count: number;
+  inserted_count: number;
+  duplicate_count: number;
+  error_count: number;
+  sent_count: number;
+  error_summary?: unknown[];
+  metadata?: Record<string, unknown>;
   started_at: string;
   finished_at: string | null;
 }
