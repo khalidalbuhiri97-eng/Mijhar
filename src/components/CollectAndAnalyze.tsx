@@ -86,7 +86,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
   };
 
   /**
-   * 1. Live Search & Analyze using 'search-and-analyze' (Serper + Gemini)
+   * 1. Live Search & Analyze using 'search-prospects' (Serper + Gemini)
    * Sends { service_profile_id, query, time_range, limit }
    */
   const handleLiveSearch = async (e: React.FormEvent) => {
@@ -101,11 +101,11 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
     setIsLoading(true);
     setErrorMessage(null);
     setLastResult(null);
-    setLoadingStep(`جارِ إرسال طلب البحث المقيد بـ (${getTimeRangeLabel(timeRange)}) إلى دالة search-and-analyze...`);
+    setLoadingStep(`جارِ إرسال طلب البحث المقيد بـ (${getTimeRangeLabel(timeRange)}) إلى دالة search-prospects...`);
 
     try {
-      // 1. Invoke Supabase Edge Function 'search-and-analyze' with time_range
-      const { data, error } = await supabase.functions.invoke('search-and-analyze', {
+      // 1. Invoke Supabase Edge Function 'search-prospects' with time_range
+      const { data, error } = await supabase.functions.invoke('search-prospects', {
         body: { 
           service_profile_id: activeProfile.id,
           query: searchQuery.trim(),
@@ -115,7 +115,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
       });
 
       if (error) {
-        throw new Error(error.message || 'حدث خطأ أثناء استدعاء دالة search-and-analyze');
+        throw new Error(error.message || 'حدث خطأ أثناء استدعاء دالة search-prospects');
       }
 
       if (data && (data.prospects || Array.isArray(data))) {
@@ -134,10 +134,10 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
           telegram_username: p.telegram_username ? cleanTelegramUsername(p.telegram_username) : null,
           demand_signal: p.demand_signal || searchQuery,
           raw_snippet: p.raw_snippet || p.raw_text || '',
-          fit_score: Number(p.fit_score) || 75,
+          fit_score: (Number.isFinite(Number(p.fit_score)) ? Number(p.fit_score) : 0),
           fit_reason: p.fit_reason || `مطابق للبحث المنشور خلال ${getTimeRangeLabel(timeRange)}`,
           suggested_message: p.suggested_message || p.draft_message || `مرحباً، اطلعت على طلبكم الحديث بخصوص ${activeProfile.service_name}. يسعدنا خدمتكم.`,
-          status: (Number(p.fit_score) >= (activeProfile.min_fit_score || 70)) ? 'qualified' : 'new',
+          status: p.status || ((Number(p.fit_score) >= (activeProfile.min_fit_score || 70)) ? 'qualified' : 'new'),
           discovered_at: p.discovered_at || new Date().toISOString(),
           updated_at: p.updated_at || new Date().toISOString(),
         }));
@@ -148,7 +148,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
 
         setLastResult({
           fetched: data.fetched_count || formatted.length,
-          newCount: data.processed_new_count || formatted.length,
+          newCount: data.saved_count ?? data.inserted_count ?? data.processed_new_count ?? formatted.length,
           withContactCount: withContact,
           qualifiedCount: qualified,
           appliedTimeRange: getTimeRangeLabel(timeRange),
@@ -158,7 +158,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
         setErrorMessage(`لم يتم العثور على نتائج جديدة خلال (${getTimeRangeLabel(timeRange)}). جرب توسيع الإطار الزمني أو تعديل كلمات البحث.`);
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'فشل تشغيل دالة search-and-analyze');
+      setErrorMessage(err.message || 'فشل تشغيل دالة search-prospects');
     } finally {
       setIsLoading(false);
       setLoadingStep('');
@@ -207,7 +207,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
         };
       });
 
-      // Try invoking 'process-prospects' or 'search-and-analyze'
+      // Try invoking 'process-prospects' or 'search-prospects'
       let edgeSuccess = false;
       try {
         const { data, error } = await supabase.functions.invoke('process-prospects', {
@@ -374,7 +374,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
               مركز البحث والتحليل واستخراج وسائل التواصل
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              استخراج أحدث المنشورات والطلبات مقيّدة بـ <strong className="text-emerald-400">آخر 24 ساعة (qdr:d)</strong> عبر <code className="text-emerald-400 font-mono">search-and-analyze</code>
+              استخراج أحدث المنشورات والطلبات مقيّدة بـ <strong className="text-emerald-400">آخر 24 ساعة (qdr:d)</strong> عبر <code className="text-emerald-400 font-mono">search-prospects</code>
             </p>
           </div>
         </div>
@@ -398,7 +398,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
           }`}
         >
           <Search className="w-4 h-4" />
-          <span>البحث الحي بالذكاء الاصطناعي (search-and-analyze)</span>
+          <span>البحث الحي بالذكاء الاصطناعي (search-prospects)</span>
         </button>
 
         <button
@@ -474,7 +474,7 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({
         </div>
       )}
 
-      {/* Mode 1: Live Search & Analyze via search-and-analyze with default 24h constraint */}
+      {/* Mode 1: Live Search & Analyze via search-prospects with default 24h constraint */}
       {activeMode === 'liveSearch' && (
         <form onSubmit={handleLiveSearch} className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
           
