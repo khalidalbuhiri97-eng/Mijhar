@@ -77,14 +77,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) {
       setAuthLoading(false);
       return;
     }
     let alive = true;
     const initialize = async () => {
       try {
-        const { data, error } = await supabase.auth.getSession();
+        const { data, error } = await client.auth.getSession();
         if (error) throw error;
         if (alive && data.session?.user) {
           setUser(data.session.user);
@@ -97,7 +98,7 @@ export default function App() {
       }
     };
     void initialize();
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
       if (!alive) return;
       setUser(session?.user || null);
       if (session?.user) void loadData(session.user.id).catch(() => undefined);
@@ -243,7 +244,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col justify-between" dir="rtl">
       <div>
         <Header profiles={profiles} activeProfileId={activeProfileId} onSelectProfile={handleSelectProfile} onOpenSettings={() => setIsSettingsOpen(true)} />
-        <div className="max-w-7xl mx-auto px-4 pt-3 flex justify-end"><button onClick={() => supabase.auth.signOut()} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-2"><LogOut className="w-4 h-4" /> تسجيل الخروج ({user.email})</button></div>
+        <div className="max-w-7xl mx-auto px-4 pt-3 flex justify-end"><button onClick={() => { void supabase?.auth.signOut(); }} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-2"><LogOut className="w-4 h-4" /> تسجيل الخروج ({user.email})</button></div>
         <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} qualifiedCount={qualifiedCount} withContactCount={withContactCount} />
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {appError && <div className="mb-4 bg-red-950/50 border border-red-500/40 text-red-300 rounded-xl p-3 text-xs">{appError}</div>}
