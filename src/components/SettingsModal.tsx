@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, Database, Shield, Trash2, CheckCircle2, AlertTriangle, 
   RotateCcw, Sparkles, RefreshCw, Key 
@@ -23,10 +23,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   activeProfileId,
   onDataCleared 
 }) => {
+  const [url, setUrl] = useState('');
+  const [key, setKey] = useState('');
+  useEffect(() => {
+    if (!isOpen) return;
+    try { setUrl(localStorage.getItem('majhaar_supabase_url') || ''); setKey(localStorage.getItem('majhaar_supabase_key') || ''); }
+    catch { setUrl(''); setKey(''); }
+  }, [isOpen]);
   if (!isOpen) return null;
-
-  const [url, setUrl] = useState(localStorage.getItem('majhaar_supabase_url') || '');
-  const [key, setKey] = useState(localStorage.getItem('majhaar_supabase_key') || '');
   
   // Cleanup confirmation state
   const [isCleaning, setIsCleaning] = useState(false);
@@ -35,8 +39,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!url || !key) return;
-    saveSupabaseConfig(url, key);
+    const cleanUrl = url.trim();
+    const cleanKey = key.trim();
+    if (!/^https:\/\/[a-z0-9-]+\\.supabase\\.co$/i.test(cleanUrl) || !cleanKey) { setCleanupResult('تحقق من رابط Supabase والمفتاح العام.'); return; }
+    saveSupabaseConfig(cleanUrl, cleanKey);
   };
 
   const handleClear = () => {
