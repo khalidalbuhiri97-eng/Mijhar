@@ -22,6 +22,32 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
     qualifiedCount: number 
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [webQuery, setWebQuery] = useState('');
+  const [isWebSearching, setIsWebSearching] = useState(false);
+
+  const handleWebSearch = async () => {
+    if (!supabase || !isSupabaseConfigured) { setErrorMessage('يرجى ربط Supabase وتسجيل الدخول أولاً.'); return; }
+    setIsWebSearching(true); setErrorMessage(null); setLastResult(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('search-prospects', {
+        body: { service_profile_id: activeProfile.id, query: webQuery.trim() || undefined }
+      });
+      if (error) throw error;
+      if (!data?.ok) throw new Error(data?.error || 'تعذر إكمال البحث');
+      const found: Prospect[] = (data.prospects || []).map((p: any) => ({
+        ...p, whatsapp_number: p.whatsapp_number || null,
+        telegram_username: p.telegram_username || null, suggested_message: p.suggested_message || null,
+      }));
+      if (found.length) onProspectsAdded(found);
+      setLastResult({
+        fetched: data.fetched_count || 0, newCount: data.saved_count || 0,
+        withContactCount: found.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length,
+        qualifiedCount: found.filter(p => p.status === 'qualified').length,
+      });
+    } catch (err: any) { setErrorMessage(err.message || 'حدث خطأ أثناء البحث في الويب'); }
+    finally { setIsWebSearching(false); }
+  };
+
 
   // Helper function to extract phone and telegram from raw text
   const extractContactsFromText = (text: string) => {
@@ -269,6 +295,20 @@ export const CollectAndAnalyze: React.FC<CollectAndAnalyzeProps> = ({ activeProf
             </p>
           </div>
         </div>
+      </div>
+
+      <div className="bg-slate-900 border border-emerald-500/20 rounded-3xl p-6 shadow-xl space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div><h3 className="text-base font-black text-white">البحث المباشر عبر Google</h3>
+          <p className="text-xs text-slate-400 mt-1">حتى 6 نتائج في البحث الواحد، يحللها Gemini ويحفظها في قاعدة البيانات.</p></div>
+          <span className="text-[10px] text-emerald-300 bg-emerald-500/10 px-3 py-1 rounded-full">Serper + Gemini</span>
+        </div>
+        <input value={webQuery} onChange={e => setWebQuery(e.target.value)} placeholder="عبارة بحث اختيارية؛ اتركها فارغة لاستخدام ملف الخدمة" className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-emerald-500" />
+        <button type="button" onClick={handleWebSearch} disabled={isWebSearching || !isSupabaseConfigured} className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2">
+          {isWebSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+          {isWebSearching ? 'جارٍ البحث والتحليل...' : 'ابدأ البحث عن عملاء'}
+        </button>
+        <p className="text-[11px] text-slate-500">حد احترازي: 50 عميلاً جديداً يومياً لكل حساب. راجع المصدر قبل التواصل؛ لا تُرسل رسائل تلقائياً.</p>
       </div>
 
       {/* Tabs */}
