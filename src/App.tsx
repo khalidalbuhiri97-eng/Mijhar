@@ -277,7 +277,7 @@ export default function App() {
           ) : !authUser ? (
             <AuthView />
           ) : (
-          
+          <>
           {/* 1. Onboarding if Supabase is not configured or no profiles exist */}
           {(!isSupabaseConfigured || profiles.length === 0) ? (
             <OnboardingView
@@ -328,6 +328,7 @@ export default function App() {
             />
           )}
 
+          </>
           )}
         </main>
       </div>
