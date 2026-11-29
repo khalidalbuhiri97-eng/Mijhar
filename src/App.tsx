@@ -255,7 +255,7 @@ export default function App() {
         </main>
       </div>
       <footer className="bg-slate-900 border-t border-slate-800 py-6 mt-16 text-center text-xs text-slate-400"><span className="font-bold text-white">مِجْهَار</span> — محرك البحث والتحليل واستخراج العملاء المحتملين</footer>
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} activeProfileId={activeProfileId} onDataCleared={() => user && loadData(user.id)} />
+      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
   );
 }
