@@ -50,7 +50,7 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
     qualified: profileProspects.filter(p => p.fit_score >= (activeProfile.min_fit_score || 70)).length,
     withContact: profileProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length,
     contacted: profileProspects.filter(p => p.status === 'contacted').length,
-    repliedOrConverted: profileProspects.filter(p => p.status === 'replied' || p.status === 'converted').length,
+    repliedOrConverted: profileProspects.filter(p => p.status === 'replied' || p.status === 'approved').length,
   };
 
   const filteredProspects = profileProspects.filter(p => {
@@ -155,8 +155,9 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
       case 'qualified': return { label: 'مؤهل', color: 'bg-emerald-950/70 text-emerald-300 border border-emerald-500/40' };
       case 'contacted': return { label: 'تم التواصل', color: 'bg-blue-950/70 text-blue-300 border border-blue-500/40' };
       case 'replied': return { label: 'ردّ على الرسالة', color: 'bg-purple-950/70 text-purple-300 border border-purple-500/40' };
-      case 'converted': return { label: 'تم التحويل لعميل', color: 'bg-emerald-600 text-white shadow-sm' };
-      case 'ignored': return { label: 'مستبعد', color: 'bg-slate-900 text-slate-500' };
+      case 'approved': return { label: 'معتمد للتواصل', color: 'bg-emerald-600 text-white shadow-sm' };
+      case 'rejected': return { label: 'مرفوض', color: 'bg-slate-900 text-slate-500' };
+      case 'do_not_contact': return { label: 'عدم التواصل', color: 'bg-red-950 text-red-300' };
     }
   };
 
@@ -240,8 +241,9 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
               { id: 'qualified', label: 'مؤهل' },
               { id: 'contacted', label: 'تم التواصل' },
               { id: 'replied', label: 'ردّ' },
-              { id: 'converted', label: 'تم التحويل' },
-              { id: 'ignored', label: 'تجاهل' }
+              { id: 'approved', label: 'معتمد' },
+              { id: 'rejected', label: 'مرفوض' },
+              { id: 'do_not_contact', label: 'عدم التواصل' }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -493,8 +495,9 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
                       <option value="qualified">مؤهل</option>
                       <option value="contacted">تم التواصل</option>
                       <option value="replied">ردّ على الرسالة</option>
-                      <option value="converted">تم التحويل لعميل</option>
-                      <option value="ignored">تجاهل</option>
+                      <option value="approved">معتمد للتواصل</option>
+                      <option value="rejected">مرفوض</option>
+                      <option value="do_not_contact">عدم التواصل</option>
                     </select>
 
                     {p.source_url && (
