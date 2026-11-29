@@ -55,6 +55,9 @@ export default function App() {
       }));
       const normalizedProspects: Prospect[] = (prospectResult.data || []).map((p: any) => ({
         ...p,
+        full_name: p.full_name || p.entity_name || 'عميل محتمل',
+        fit_score: Number(p.fit_score) || 0,
+        status: p.status || 'new',
         whatsapp_number: p.whatsapp_number || null,
         telegram_username: p.telegram_username || p.contact_handle || null,
         suggested_message: p.suggested_message || p.draft_message || null,
