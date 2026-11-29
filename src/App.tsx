@@ -202,32 +202,14 @@ export default function App() {
     setProspects(prev => prev.map(p => p.id === updated.id ? updated : p));
   };
 
-  const handleProspectsAdded = async (newProspects: Prospect[]) => {
-    if (!supabase || !user) return;
-    setAppError('');
+  const handleProspectsAdded = async (_newProspects: Prospect[]) => {
+    if (!user) return;
     try {
-      const { data, error } = await supabase.from('prospects').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(1000);
-      if (error) throw error;
-      setProspects((data || []).map((p: any) => ({
-        ...p, telegram_username: p.telegram_username || p.contact_handle || null,
-        suggested_message: p.suggested_message || p.draft_message || null,
-        raw_snippet: p.raw_snippet || p.raw_data?.raw_snippet || '',
-        discovered_at: p.discovered_at || p.created_at
-      })));
-      const inserted = newProspects.length;
-      const withContact = newProspects.filter(p => Boolean(p.whatsapp_number || p.telegram_username)).length;
-      const run = await supabase.from('agent_runs').insert({
-        user_id: user.id, service_profile_id: activeProfileId, run_type: 'process',
-        status: 'completed', input_count: inserted, processed_count: inserted,
-        inserted_count: inserted, duplicate_count: 0, error_count: 0, sent_count: 0,
-        metadata: { with_contact_count: withContact, source: 'client_callback' },
-        finished_at: new Date().toISOString()
-      });
-      if (run.error) throw run.error;
-      const { data: runs } = await supabase.from('agent_runs').select('*').eq('user_id', user.id).order('started_at', { ascending: false }).limit(100);
-      setAgentRuns((runs || []) as AgentRun[]);
+      await loadData(user.id);
       setActiveTab('pipeline');
-    } catch (error) { setAppError('تم حفظ النتائج أو تعذر تحديث سجل التشغيل: ' + errorText(error)); }
+    } catch (error) {
+      setAppError('تمت معالجة النتائج، لكن تعذرت مزامنة القائمة: ' + errorText(error));
+    }
   };
 
   const activeProfile = profiles.find(p => p.id === activeProfileId) || profiles[0];
