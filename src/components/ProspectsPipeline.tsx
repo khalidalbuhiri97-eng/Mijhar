@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import { Prospect, ProspectStatus, ServiceProfile } from '../types';
 import { getWhatsAppUrl, getTelegramUrl, cleanWhatsAppNumber, cleanTelegramUsername } from '../utils/contactHelpers';
-import { cleanupDemoRecords } from '../services/supabaseClient';
 
 interface ProspectsPipelineProps {
   activeProfile: ServiceProfile;
@@ -35,7 +34,6 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
   const [editTelegram, setEditTelegram] = useState('');
   
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [isCleaning, setIsCleaning] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -126,20 +124,6 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
           handleStatusChange(p, 'contacted');
         }
       }, 400);
-    }
-  };
-
-  const handleQuickCleanupDemo = async () => {
-    if (!confirm('هل تريد حذف أي سجلات تجريبية أو وهمية من قاعدة البيانات؟')) return;
-    setIsCleaning(true);
-    try {
-      const res = await cleanupDemoRecords(activeProfile.id);
-      showToast(`تم تنظيف ${res.deletedProspects} سجل تجريبي من Supabase بنجاح`);
-      onRefreshData();
-    } catch (err: any) {
-      showToast('خطأ أثناء حذف السجلات التجريبية: ' + err.message);
-    } finally {
-      setIsCleaning(false);
     }
   };
 
@@ -258,16 +242,6 @@ export const ProspectsPipeline: React.FC<ProspectsPipelineProps> = ({
               </button>
             ))}
           </div>
-
-          {/* Cleanup demo records button */}
-          <button
-            onClick={handleQuickCleanupDemo}
-            disabled={isCleaning}
-            title="حذف أي سجلات تجريبية أو وهمية من Supabase"
-            className="p-2 rounded-xl bg-slate-950 hover:bg-red-950/60 text-slate-400 hover:text-red-300 border border-slate-800 transition"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
 
         </div>
       </div>
