@@ -352,8 +352,6 @@ export default function App() {
       {authUser && <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        activeProfileId={activeProfileId}
-        onDataCleared={loadRealSupabaseData}
       />}
 
     </div>
