@@ -134,7 +134,6 @@ export default function App() {
         target_audience: savedProfile.target_audience?.trim() || '',
         target_location: savedProfile.target_location?.trim() || 'المملكة العربية السعودية',
         demand_signals: savedProfile.demand_signals || [],
-        search_queries: savedProfile.search_queries || [],
         offer_summary: savedProfile.offer_summary?.trim() || '',
         outreach_tone: savedProfile.outreach_tone?.trim() || 'مختصر ومباشر لمحادثات الواتساب والتليجرام',
         min_fit_score: Number(savedProfile.min_fit_score) || 70,
