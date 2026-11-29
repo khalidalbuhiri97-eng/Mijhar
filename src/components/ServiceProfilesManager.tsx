@@ -23,7 +23,7 @@ export const ServiceProfilesManager: React.FC<ServiceProfilesManagerProps> = ({
 
   const handleOpenCreate = () => {
     setEditingProfile({
-      id: 'prof_' + Math.random().toString(36).substring(2, 9),
+      id: '',
       user_id: '',
       service_name: '',
       category: '',
